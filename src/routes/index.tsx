@@ -24,7 +24,7 @@ export const Route = createFileRoute('/')({
       {
         name: 'description',
         content:
-          'Cari desainer interior sesuai gaya ruanganmu. Kirim ukuran dan foto ruang, dapatkan penawaran harga yang jelas, bayar aman lewat DOKU, dan pantau revisi sampai desain siap pakai.',
+          'Cari desainer interior sesuai gaya ruanganmu. Kirim ukuran dan foto ruang, dapatkan penawaran harga yang jelas, dan pantau revisi hingga desain siap dikerjakan.',
       },
       {
         property: 'og:title',
@@ -34,7 +34,7 @@ export const Route = createFileRoute('/')({
       {
         property: 'og:description',
         content:
-          'Platform desain interior dari ukuran ruang hingga file jadi: penawaran harga transparan, pembayaran aman lewat DOKU, dan revisi rapi per versi.',
+          'Platform desain interior dari ukuran ruang hingga file jadi: penawaran desainer transparan, konsultasi langsung, dan revisi rapi per versi.',
       },
     ],
   }),

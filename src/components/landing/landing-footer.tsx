@@ -18,7 +18,7 @@ export function LandingFooter() {
             <BrandLogo light />
             <p className="mt-6 mb-5 max-w-65 text-xs leading-relaxed text-white/55">
               Bantu kamu menata ulang ruangan bersama desainer interior pilihan,
-              dengan harga jelas di awal dan pembayaran yang aman.
+              dari konsep awal hingga gambar siap pakai.
             </p>
             <div className="flex gap-2">
               <Tooltip>
@@ -147,7 +147,7 @@ export function LandingFooter() {
               href="#how"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              Keamanan Pembayaran
+              Panduan Pemesanan
             </a>
           </div>
 

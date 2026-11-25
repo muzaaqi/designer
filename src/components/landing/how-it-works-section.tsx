@@ -21,8 +21,8 @@ const WORKFLOW_STEPS = [
   },
   {
     icon: ShieldCheckIcon,
-    title: 'Bayar Aman lewat DOKU',
-    text: 'Kalau penawaran sudah cocok, dana ditahan aman di DOKU dan baru cair ke desainer saat desain kamu setujui.',
+    title: 'Mulai Konsultasi',
+    text: 'Setelah penawaran cocok, pembayaran disimpan aman selama proses pengerjaan sampai desain selesai dan kamu setujui.',
   },
   {
     icon: CheckIcon,

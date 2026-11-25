@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ShieldCheckIcon } from 'lucide-react'
+import { LayersIcon } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -40,7 +40,7 @@ export const TESTIMONIAL_STORIES: ReadonlyArray<TestimonialStory> = [
   },
   {
     quote:
-      'Pembayaran ditahan dulu sampai gambar kerja selesai membuat kami lebih tenang. Diskusi revisi juga gampang karena semua pesan ngumpul di satu halaman.',
+      'Dari gambar tata letak 2D sampai render 3D-nya sangat detail. Diskusi penyesuaian meja kerja dan pencahayaan juga enak karena semua catatan kumpul di satu tempat.',
     clientName: 'Arya Wijaya',
     clientInitials: 'AW',
     clientAvatar:
@@ -102,13 +102,13 @@ export function TestimonialSection() {
           >
             <CardContent>
               <div className="flex items-center gap-3">
-                <ShieldCheckIcon className="size-5 shrink-0" />
+                <LayersIcon className="size-5 shrink-0" />
                 <div className="flex flex-col">
                   <b className="font-serif-editorial text-xl font-normal">
-                    DOKU
+                    2D &amp; 3D
                   </b>
                   <small className="text-xs tracking-wider uppercase opacity-80">
-                    dana aman
+                    siap dikerjakan
                   </small>
                 </div>
               </div>

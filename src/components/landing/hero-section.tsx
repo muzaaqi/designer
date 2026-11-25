@@ -41,8 +41,8 @@ export function HeroSection() {
           </h1>
 
           <p className="mt-5 max-w-135 text-sm leading-relaxed text-white/70 sm:text-base">
-            Kirim ukuran dan foto ruanganmu, terima penawaran harga yang jelas,
-            lalu bayar aman lewat DOKU sampai desain siap dipakai.
+            Kirim ukuran dan foto ruanganmu, terima penawaran dari desainer
+            pilihan, lalu pantau hasilnya dari sketsa hingga desain siap pakai.
           </p>
 
           <div className="mt-7 flex items-center">
@@ -67,9 +67,9 @@ export function HeroSection() {
 
             <span>
               <strong className="font-bold text-white">
-                Harga transparan per proyek
+                Harga jelas sebelum mulai
               </strong>
-              {' '}· Dana aman sampai desain kamu setujui
+              {' '}· Dari denah 2D hingga render 3D
             </span>
           </div>
         </div>
