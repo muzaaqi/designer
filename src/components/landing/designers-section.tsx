@@ -38,7 +38,7 @@ function getDesignerInitials(name: string): string {
 export function DesignersSection({ designers }: DesignersSectionProps) {
   return (
     <section id="designers" className="bg-card py-20 lg:py-24">
-      <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
         <SectionHead
           eyebrow="Pilihan desainer"
           title="Desainer Unggulan"

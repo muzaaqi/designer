@@ -7,7 +7,7 @@ const skeletonVariants = cva("animate-pulse", {
     shape: {
       default: "rounded-md",
       circle: "rounded-full",
-      arch: "rounded-tl-[75px] md:rounded-tl-[140px]",
+      arch: "rounded-tl-arch-sm md:rounded-tl-arch",
     },
     surface: {
       default: "bg-muted",

@@ -87,8 +87,8 @@ export function TestimonialSection() {
 
   return (
     <section className="bg-navy text-white">
-      <div className="mx-auto grid w-full max-w-[1180px] grid-cols-1 lg:min-h-[540px] lg:grid-cols-[1.08fr_0.92fr]">
-        <div className="relative h-[340px] sm:h-[400px] lg:h-auto">
+      <div className="mx-auto grid w-full max-w-295 grid-cols-1 lg:min-h-135 lg:grid-cols-12">
+        <div className="relative h-85 sm:h-100 lg:col-span-6 lg:h-auto">
           <img
             src={SPOTLIGHT_IMAGE}
             alt="Ruang keluarga hasil kolaborasi melalui Ruang Desain"
@@ -98,15 +98,15 @@ export function TestimonialSection() {
           <Card
             tone="beige"
             size="sm"
-            className="absolute right-4 -bottom-5 z-10 w-[185px] lg:right-[-28px] lg:bottom-11"
+            className="absolute right-4 -bottom-5 z-10 w-46.25 lg:-right-7 lg:bottom-11"
           >
             <CardContent>
               <div className="flex items-center gap-3">
                 <HeartIcon className="size-5 shrink-0" />
                 <div className="flex flex-col">
                   <b className="font-serif-editorial text-xl font-normal">98%</b>
-                  <small className="text-[9px] tracking-wider uppercase opacity-80">
-                    klien merekomendasikan
+                  <small className="text-xs tracking-wider uppercase opacity-80">
+                    rekomendasi
                   </small>
                 </div>
               </div>
@@ -114,22 +114,26 @@ export function TestimonialSection() {
           </Card>
         </div>
 
-        <div className="flex flex-col px-4 pt-14 pb-12 sm:px-6 lg:py-16 lg:pr-0 lg:pl-16">
-          <p className="mb-2.5 text-[10px] font-bold tracking-[0.17em] text-terracotta uppercase">
+        <div className="flex flex-col px-4 pt-14 pb-12 sm:px-6 lg:col-span-6 lg:py-16 lg:pr-0 lg:pl-16">
+          <p className="mb-2.5 text-xs font-bold tracking-widest text-terracotta uppercase">
             Cerita dari klien
           </p>
-          <h2 className="font-serif-editorial text-3xl leading-[1.13] font-normal tracking-[-0.015em] text-white sm:text-4xl lg:text-[46px]">
+          <h2 className="font-serif-editorial text-3xl leading-tight font-normal tracking-tight text-white sm:text-4xl lg:text-5xl">
             Ruang Baru, Cerita Baru.
           </h2>
 
-          <Carousel setApi={setApi} opts={{ loop: true }} className="mt-8 flex flex-1 flex-col">
+          <Carousel
+            setApi={setApi}
+            opts={{ loop: true }}
+            className="mt-8 flex flex-1 flex-col"
+          >
             <CarouselContent>
               {TESTIMONIAL_STORIES.map((story) => (
                 <CarouselItem key={story.clientName}>
-                  <div className="font-serif-editorial text-6xl leading-[0.7] text-beige">
+                  <div className="font-serif-editorial text-6xl leading-none text-beige">
                     “
                   </div>
-                  <blockquote className="mt-3 font-serif-editorial text-lg leading-[1.6] text-white/85 sm:text-xl">
+                  <blockquote className="mt-3 font-serif-editorial text-lg leading-relaxed text-white/85 sm:text-xl">
                     {story.quote}
                   </blockquote>
 
@@ -146,7 +150,7 @@ export function TestimonialSection() {
                         <strong className="block text-xs font-semibold text-white">
                           {story.clientName}
                         </strong>
-                        <span className="block text-[11px] text-white/55">
+                        <span className="block text-xs text-white/55">
                           {story.projectLocation}
                         </span>
                       </div>

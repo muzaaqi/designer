@@ -20,7 +20,7 @@ interface RoomsSectionProps {
 export function RoomsSection({ categories }: RoomsSectionProps) {
   return (
     <section id="rooms" className="bg-background py-20 lg:py-24">
-      <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
         <SectionHead
           eyebrow="Jelajahi berdasarkan ruang"
           title="Gaya Populer untuk Setiap Ruangan"
@@ -39,7 +39,7 @@ export function RoomsSection({ categories }: RoomsSectionProps) {
             {categories.map((category) => (
               <CarouselItem
                 key={category.slug}
-                className="basis-[82%] sm:basis-1/2 lg:basis-1/3"
+                className="basis-4/5 sm:basis-1/2 lg:basis-1/3"
               >
                 <Card variant="flush" className="group relative">
                   <AspectRatio ratio={3 / 4}>
@@ -52,11 +52,11 @@ export function RoomsSection({ categories }: RoomsSectionProps) {
 
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy-dark/80 via-navy-dark/15 to-transparent"
+                    className="scrim-card-bottom pointer-events-none absolute inset-0"
                   />
 
                   <div className="absolute right-16 bottom-6 left-6 text-white">
-                    <span className="text-[10px] tracking-[0.12em] text-white/75 uppercase">
+                    <span className="text-xs tracking-wider text-white/75 uppercase">
                       {category.subtitle}
                     </span>
                     <h3 className="mt-1 font-serif-editorial text-2xl font-normal text-white">

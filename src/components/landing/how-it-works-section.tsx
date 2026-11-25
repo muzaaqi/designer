@@ -34,7 +34,7 @@ const WORKFLOW_STEPS = [
 export function HowItWorksSection() {
   return (
     <section id="how" className="bg-surface-warm py-20 lg:py-24">
-      <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
         <SectionHead
           eyebrow="Proses yang transparan"
           title="Dari Ide Menjadi Ruang Nyata"
@@ -51,11 +51,11 @@ export function HowItWorksSection() {
               return (
                 <article
                   key={step.title}
-                  className="relative border-b border-border p-7 last:border-b-0 lg:min-h-[235px] lg:border-r lg:border-b-0 lg:last:border-r-0"
+                  className="relative border-b border-border p-7 last:border-b-0 lg:min-h-58.75 lg:border-r lg:border-b-0 lg:last:border-r-0"
                 >
                   <span
                     aria-hidden="true"
-                    className="absolute top-4 right-5 font-serif-editorial text-[27px] text-border"
+                    className="absolute top-4 right-5 font-serif-editorial text-3xl text-border"
                   >
                     0{index + 1}
                   </span>
@@ -67,7 +67,7 @@ export function HowItWorksSection() {
                   <h3 className="font-sans text-sm font-semibold text-foreground">
                     {step.title}
                   </h3>
-                  <p className="mt-2.5 text-xs leading-[1.7] text-muted-foreground">
+                  <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
                     {step.text}
                   </p>
 

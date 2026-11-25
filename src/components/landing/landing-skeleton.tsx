@@ -5,7 +5,7 @@ export function LandingSkeleton() {
   return (
     <div aria-busy="true" aria-label="Memuat beranda Ruang Desain">
       <header className="border-b border-white/10 bg-navy-dark">
-        <div className="mx-auto flex h-[76px] w-full max-w-[1180px] items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-19 w-full max-w-295 items-center justify-between px-4 sm:px-6">
           <Skeleton surface="dark" className="h-8 w-28" />
           <div className="hidden gap-4 lg:flex">
             <Skeleton surface="dark" className="h-5 w-24" />
@@ -21,8 +21,8 @@ export function LandingSkeleton() {
       </header>
 
       <section className="bg-navy-dark py-12 lg:py-16">
-        <div className="mx-auto grid w-full max-w-[1180px] grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-[0.93fr_1.07fr] lg:gap-16">
-          <div className="flex flex-col gap-5">
+        <div className="mx-auto grid w-full max-w-295 grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:gap-16">
+          <div className="flex flex-col gap-5 lg:col-span-6">
             <Skeleton surface="dark" className="h-6 w-56" />
             <Skeleton surface="dark" className="h-14 w-full max-w-lg" />
             <Skeleton surface="dark" className="h-14 w-4/5 max-w-md" />
@@ -32,13 +32,13 @@ export function LandingSkeleton() {
           <Skeleton
             surface="dark"
             shape="arch"
-            className="h-[340px] w-full sm:h-[420px] lg:h-[520px]"
+            className="h-85 w-full sm:h-105 lg:col-span-6 lg:h-130"
           />
         </div>
       </section>
 
       <section className="bg-background py-20">
-        <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">
+        <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
           <div className="mb-10 flex flex-col gap-3">
             <Skeleton className="h-4 w-40" />
             <Skeleton className="h-10 w-80 max-w-full" />

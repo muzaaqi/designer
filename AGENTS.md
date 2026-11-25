@@ -140,7 +140,7 @@ src/
 ## 4. Quality Gates & Verification Commands
 
 Before committing or claiming completion of any phase:
-1. **Linter & Design Enforcement:** `bun run lint` (ESLint + `@shadcn/lint` with `shadcn/no-restyle`)
+1. **Linter & Design Enforcement:** `bun run lint` (ESLint + all 6 `@shadcn/lint` rules: `no-restyle`, `no-raw-colors`, `no-arbitrary-values`, `no-inline-styles`, `no-unknown-classes`, `require-static-classes`)
 2. **Type Check:** `bun x tsc --noEmit`
 3. **Build Test:** `bun run build`
 4. **Database Check:** `bun run db:generate`

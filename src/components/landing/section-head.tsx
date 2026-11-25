@@ -27,11 +27,11 @@ export function SectionHead({
     >
       <div className={cn(centered && 'mx-auto max-w-lg')}>
         {eyebrow && (
-          <p className="mb-2.5 text-[10px] font-bold tracking-[0.17em] text-terracotta uppercase">
+          <p className="mb-2.5 text-xs font-bold tracking-widest text-terracotta uppercase">
             {eyebrow}
           </p>
         )}
-        <h2 className="font-serif-editorial text-3xl leading-[1.13] font-normal tracking-[-0.015em] text-foreground sm:text-4xl lg:text-[46px]">
+        <h2 className="font-serif-editorial text-3xl leading-tight font-normal tracking-tight text-foreground sm:text-4xl lg:text-5xl">
           {title}
         </h2>
         {description && (

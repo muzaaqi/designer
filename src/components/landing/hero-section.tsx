@@ -1,5 +1,10 @@
 import { ArrowRightIcon, SparklesIcon, StarIcon } from 'lucide-react'
-import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from '@/components/ui/avatar'
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarGroup,
+  AvatarImage,
+} from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 
@@ -26,22 +31,22 @@ export function HeroSection() {
     <section className="relative overflow-hidden bg-navy-dark text-white">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-8 -left-60 size-[600px] rounded-full bg-terracotta/10 blur-xl"
+        className="pointer-events-none absolute top-8 -left-60 size-150 rounded-full bg-terracotta/10 blur-xl"
       />
 
-      <div className="relative mx-auto grid w-full max-w-[1180px] grid-cols-1 items-center gap-10 px-4 pt-12 pb-0 sm:px-6 lg:min-h-[660px] lg:grid-cols-[0.93fr_1.07fr] lg:gap-16 lg:py-0">
-        <div className="relative z-10 pb-6 lg:py-14">
+      <div className="relative mx-auto grid w-full max-w-295 grid-cols-1 items-center gap-10 px-4 pt-12 pb-0 sm:px-6 lg:min-h-165 lg:grid-cols-12 lg:gap-16 lg:py-0">
+        <div className="relative z-10 pb-6 lg:col-span-6 lg:py-14">
           <Badge variant="editorial">
             <SparklesIcon data-icon="inline-start" />
             Marketplace desainer interior terkurasi
           </Badge>
 
-          <h1 className="mt-5 max-w-[650px] font-serif-editorial text-[42px] leading-[1.06] font-normal tracking-[-0.025em] text-white sm:text-5xl lg:text-[62px]">
+          <h1 className="mt-5 max-w-162.5 font-serif-editorial text-4xl leading-none font-normal tracking-tight text-white sm:text-5xl lg:text-6xl">
             Temukan Desainer &amp; Inspirasi{' '}
             <em className="text-beige">Ruangan Impian</em> Anda
           </h1>
 
-          <p className="mt-5 max-w-[540px] text-sm leading-[1.8] text-white/70 sm:text-[15px]">
+          <p className="mt-5 max-w-135 text-sm leading-relaxed text-white/70 sm:text-base">
             Mulai dari brief ruangan hingga serah terima hasil akhir. Temukan
             desainer interior profesional yang tepat untuk mewujudkan hunian
             impian Anda.
@@ -85,8 +90,8 @@ export function HeroSection() {
           </div>
         </div>
 
-        <div className="relative h-[340px] sm:h-[420px] lg:h-[570px] lg:self-end">
-          <div className="relative h-full overflow-hidden rounded-tl-[75px] lg:ml-5 lg:rounded-tl-[140px]">
+        <div className="relative h-85 sm:h-105 lg:col-span-6 lg:h-142.5 lg:self-end">
+          <div className="relative h-full overflow-hidden rounded-tl-arch-sm lg:ml-5 lg:rounded-tl-arch">
             <img
               src={HERO_IMAGE}
               alt="Interior rumah modern dengan pemandangan terbuka"
@@ -94,9 +99,9 @@ export function HeroSection() {
             />
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-r from-navy-dark/30 via-transparent to-transparent"
+              className="scrim-hero absolute inset-0"
             />
-            <span className="absolute right-6 bottom-6 z-10 text-[10px] tracking-[0.12em] text-white/80 uppercase">
+            <span className="absolute right-6 bottom-6 z-10 text-xs tracking-wider text-white/80 uppercase">
               Featured project · Bandung
             </span>
           </div>

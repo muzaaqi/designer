@@ -123,7 +123,7 @@ export function LandingNavbar() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-navy-dark text-white">
-      <div className="mx-auto flex h-[76px] w-full max-w-[1180px] items-center justify-between gap-6 px-4 sm:px-6">
+      <div className="mx-auto flex h-19 w-full max-w-295 items-center justify-between gap-6 px-4 sm:px-6">
         <BrandLogo light />
 
         <NavigationMenu className="hidden lg:flex">
@@ -272,7 +272,7 @@ export function LandingNavbar() {
       </div>
 
       {authError && !sheetOpen && (
-        <div className="mx-auto w-full max-w-[1180px] px-4 pb-3 sm:px-6">
+        <div className="mx-auto w-full max-w-295 px-4 pb-3 sm:px-6">
           <AuthErrorBanner
             message={authError}
             onDismiss={() => setAuthError(null)}

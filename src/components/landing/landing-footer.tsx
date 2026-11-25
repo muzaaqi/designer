@@ -12,11 +12,11 @@ import { cn } from 'cn'
 export function LandingFooter() {
   return (
     <footer id="about" className="bg-navy-dark pt-16 pb-8 text-white">
-      <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">
-        <div className="grid grid-cols-1 gap-10 pb-14 sm:grid-cols-2 lg:grid-cols-[1.8fr_repeat(4,1fr)] lg:gap-12">
-          <div>
+      <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
+        <div className="grid grid-cols-1 gap-10 pb-14 sm:grid-cols-2 lg:grid-cols-6 lg:gap-10">
+          <div className="lg:col-span-2">
             <BrandLogo light />
-            <p className="mt-6 mb-5 max-w-[260px] text-xs leading-[1.8] text-white/55">
+            <p className="mt-6 mb-5 max-w-65 text-xs leading-relaxed text-white/55">
               Mewujudkan ruang yang lebih personal melalui kolaborasi dengan
               desainer interior independen terbaik Indonesia.
             </p>
@@ -68,7 +68,7 @@ export function LandingFooter() {
           </div>
 
           <div className="flex flex-col items-start gap-3">
-            <h3 className="font-sans text-[10px] font-semibold tracking-[0.15em] text-beige uppercase">
+            <h3 className="font-sans text-xs font-semibold tracking-widest text-beige uppercase">
               Sitemap
             </h3>
             <a
@@ -98,7 +98,7 @@ export function LandingFooter() {
           </div>
 
           <div className="flex flex-col items-start gap-3">
-            <h3 className="font-sans text-[10px] font-semibold tracking-[0.15em] text-beige uppercase">
+            <h3 className="font-sans text-xs font-semibold tracking-widest text-beige uppercase">
               Browse by Room
             </h3>
             <a
@@ -128,7 +128,7 @@ export function LandingFooter() {
           </div>
 
           <div className="flex flex-col items-start gap-3">
-            <h3 className="font-sans text-[10px] font-semibold tracking-[0.15em] text-beige uppercase">
+            <h3 className="font-sans text-xs font-semibold tracking-widest text-beige uppercase">
               Legal
             </h3>
             <a
@@ -152,7 +152,7 @@ export function LandingFooter() {
           </div>
 
           <div className="flex flex-col items-start gap-3">
-            <h3 className="font-sans text-[10px] font-semibold tracking-[0.15em] text-beige uppercase">
+            <h3 className="font-sans text-xs font-semibold tracking-widest text-beige uppercase">
               Contact
             </h3>
             <a
@@ -168,7 +168,7 @@ export function LandingFooter() {
 
         <Separator tone="dark" />
 
-        <div className="flex flex-col justify-between gap-2 pt-6 text-[11px] text-white/40 sm:flex-row">
+        <div className="flex flex-col justify-between gap-2 pt-6 text-xs text-white/40 sm:flex-row">
           <span>© 2026 Ruang Desain. All rights reserved.</span>
           <span>Made with intention in Indonesia.</span>
         </div>

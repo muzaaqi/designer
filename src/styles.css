@@ -217,6 +217,26 @@ body {
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-arch-sm: 4.6875rem;
+  --radius-arch: 8.75rem;
+}
+
+@layer utilities {
+  .scrim-hero {
+    background: linear-gradient(
+      90deg,
+      oklch(0.246 0.032 258.3 / 30%) 0%,
+      transparent 55%
+    );
+  }
+  .scrim-card-bottom {
+    background: linear-gradient(
+      0deg,
+      oklch(0.185 0.028 258.5 / 80%) 0%,
+      oklch(0.185 0.028 258.5 / 15%) 45%,
+      transparent 100%
+    );
+  }
 }
 
 @layer base {

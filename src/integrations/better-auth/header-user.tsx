@@ -59,7 +59,7 @@ export default function BetterAuthHeader() {
               <span className="text-xs font-semibold text-foreground">
                 {userName}
               </span>
-              <span className="text-[11px] font-normal text-muted-foreground">
+              <span className="text-xs font-normal text-muted-foreground">
                 {session.user.email}
               </span>
             </div>
