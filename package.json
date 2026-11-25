@@ -18,7 +18,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:pull": "drizzle-kit pull",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "test": "bun test"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1176.0",
@@ -42,6 +43,7 @@
     "date-fns": "^4.4.0",
     "drizzle-kit": "^0.31.9",
     "drizzle-orm": "^0.45.1",
+    "embla-carousel-react": "^8.6.0",
     "lucide-react": "^1.79.0",
     "nitro": "3.0.260610-beta",
     "pg": "^8.16.3",
@@ -57,6 +59,7 @@
     "@shadcn/lint": "^0.2.5",
     "@tanstack/devtools-vite": "0.8.7",
     "@tanstack/eslint-config": "0.5.0",
+    "@types/bun": "^1.4.5",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.15.6",
     "@types/react": "^19.2.0",

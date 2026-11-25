@@ -25,6 +25,12 @@ export default [
     },
   },
   {
+    files: ['src/components/ui/**'],
+    rules: {
+      'shadcn/no-restyle': 'off',
+    },
+  },
+  {
     ignores: [
       'eslint.config.js',
       'prettier.config.js',
