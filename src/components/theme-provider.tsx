@@ -53,22 +53,24 @@ export function ThemeProvider({
   defaultTheme = 'light',
   storageKey = 'ruang-desain-theme',
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    if (typeof window === 'undefined') return defaultTheme
-    try {
-      const stored = window.localStorage.getItem(storageKey)
-      if (stored === 'light' || stored === 'dark' || stored === 'system') {
-        return stored
-      }
-    } catch {
-      // Fallback safely if localStorage is blocked
-    }
-    return defaultTheme
-  })
-
+  const [theme, setThemeState] = useState<Theme>(defaultTheme)
   const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>(() =>
     defaultTheme === 'dark' ? 'dark' : 'light',
   )
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(storageKey)
+      if (stored === 'light' || stored === 'dark' || stored === 'system') {
+        setThemeState(stored)
+        setResolvedTheme(applyThemeToRoot(stored))
+        return
+      }
+    } catch {
+      // Ignore storage access errors in private browsing
+    }
+    setResolvedTheme(applyThemeToRoot(defaultTheme))
+  }, [storageKey, defaultTheme])
 
   useEffect(() => {
     setResolvedTheme(applyThemeToRoot(theme))

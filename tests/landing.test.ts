@@ -1,14 +1,28 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createElement } from 'react'
 import { describe, expect, it } from 'bun:test'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { RouterContextProvider } from '@tanstack/react-router'
+import { getRouter } from '@/router'
 import { buttonVariants } from '@/components/ui/button'
 import { badgeVariants } from '@/components/ui/badge'
-import { getThemeScript } from '@/components/theme-provider'
+import { ThemeProvider, getThemeScript, useTheme } from '@/components/theme-provider'
 import {
   featuredDesignerSchema,
   landingDataSchema,
   formatStartingPrice,
 } from '@/lib/schema/landing'
-import { getLandingDataLogic } from '@/server/functions/landing'
-import { LANDING_NAV_ITEMS } from '@/components/landing/landing-navbar'
+import {
+  getLandingDataLogic,
+  isDatabaseConfigured,
+} from '@/server/services/landing'
+import { buildSocialProviders } from '@/server/auth'
+import {
+  AuthErrorBanner,
+  LANDING_NAV_ITEMS,
+  ThemeToggleIcon,
+} from '@/components/landing/landing-navbar'
 import { BrandLogo } from '@/components/landing/brand-logo'
 import { SectionHead } from '@/components/landing/section-head'
 import { LANDING_DELIVERABLES } from '@/components/landing/services-section'
@@ -149,5 +163,97 @@ describe('Task 5: Deliverables & Testimonial Spotlight Data', () => {
       expect(story.clientName.trim().length).toBeGreaterThan(0)
       expect(story.projectLocation.trim().length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('Final Review Fixes (Critical & Important)', () => {
+  it('keeps server-only db/env/schema imports out of src/server/functions/landing.ts', async () => {
+    const fnSource = readFileSync(
+      join(process.cwd(), 'src/server/functions/landing.ts'),
+      'utf8',
+    )
+    expect(fnSource).not.toContain('@/server/db')
+    expect(fnSource).not.toContain('@/server/env')
+    expect(fnSource).not.toContain('drizzle-orm')
+    expect(fnSource).not.toContain('export async function getLandingDataLogic')
+    const fnModule = await import('@/server/functions/landing')
+    expect(Object.keys(fnModule)).toEqual(['getLandingData'])
+  })
+
+  it('isDatabaseConfigured allows dummy URL only outside production', () => {
+    const dummyUrl = 'postgresql://username:password@localhost:5432/mydb'
+    expect(isDatabaseConfigured(dummyUrl, 'development')).toBe(false)
+    expect(isDatabaseConfigured(dummyUrl, 'test')).toBe(false)
+    expect(isDatabaseConfigured(dummyUrl, 'production')).toBe(true)
+    expect(
+      isDatabaseConfigured(
+        'postgresql://user:pass@ep-pooler.neon.tech/neondb',
+        'production',
+      ),
+    ).toBe(true)
+  })
+
+  it('buildSocialProviders omits google provider when OAuth credentials are empty', () => {
+    expect(
+      buildSocialProviders({ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '' }),
+    ).toEqual({})
+    expect(
+      buildSocialProviders({
+        GOOGLE_CLIENT_ID: 'client-123',
+        GOOGLE_CLIENT_SECRET: undefined,
+      }),
+    ).toEqual({})
+    expect(
+      buildSocialProviders({
+        GOOGLE_CLIENT_ID: 'client-123',
+        GOOGLE_CLIENT_SECRET: 'secret-456',
+      }),
+    ).toEqual({
+      google: {
+        clientId: 'client-123',
+        clientSecret: 'secret-456',
+      },
+    })
+  })
+
+  it('AuthErrorBanner renders destructive alert with dismiss button and mobile sheet placement', () => {
+    const html = renderToStaticMarkup(
+      AuthErrorBanner({
+        message: 'OAuth belum dikonfigurasi',
+        onDismiss: () => {},
+      }),
+    )
+    expect(html).toContain('OAuth belum dikonfigurasi')
+    expect(html).toContain('Tutup pesan autentikasi')
+
+    const navbarSource = readFileSync(
+      join(process.cwd(), 'src/components/landing/landing-navbar.tsx'),
+      'utf8',
+    )
+    const sheetStart = navbarSource.indexOf('<SheetContent')
+    expect(sheetStart).toBeGreaterThan(-1)
+    expect(navbarSource.slice(sheetStart)).toContain('AuthErrorBanner')
+  })
+
+  it('ThemeProvider initializes deterministically on SSR and ThemeToggleIcon avoids hydration flash', () => {
+    function ThemeProbe() {
+      const { theme, resolvedTheme } = useTheme()
+      return createElement('span', null, `${theme}:${resolvedTheme}`)
+    }
+
+    const html = renderToStaticMarkup(
+      createElement(RouterContextProvider, {
+        router: getRouter(),
+        children: createElement(ThemeProvider, {
+          defaultTheme: 'light',
+          children: createElement(ThemeProbe),
+        }),
+      }),
+    )
+    expect(html).toContain('light:light')
+
+    const toggleHtml = renderToStaticMarkup(createElement(ThemeToggleIcon))
+    expect(toggleHtml).toContain('dark:hidden')
+    expect(toggleHtml).toContain('dark:block')
   })
 })

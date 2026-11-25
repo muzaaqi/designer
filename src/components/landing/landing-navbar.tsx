@@ -1,10 +1,21 @@
 import { useState } from 'react'
-import { AlertCircleIcon, MenuIcon, MoonIcon, SunIcon } from 'lucide-react'
+import {
+  AlertCircleIcon,
+  MenuIcon,
+  MoonIcon,
+  SunIcon,
+  XIcon,
+} from 'lucide-react'
 import { authClient } from '#/lib/auth-client'
 import BetterAuthHeader from '@/integrations/better-auth/header-user'
 import { useTheme } from '@/components/theme-provider'
 import { BrandLogo } from '@/components/landing/brand-logo'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   NavigationMenu,
@@ -36,11 +47,47 @@ export const LANDING_NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> =
     { label: 'About Us', href: '#about' },
   ]
 
+export function ThemeToggleIcon() {
+  return (
+    <>
+      <SunIcon className="hidden dark:block" />
+      <MoonIcon className="block dark:hidden" />
+    </>
+  )
+}
+
+export function AuthErrorBanner({
+  message,
+  onDismiss,
+}: {
+  message: string
+  onDismiss: () => void
+}) {
+  return (
+    <Alert variant="destructive">
+      <AlertCircleIcon />
+      <AlertTitle>Autentikasi tertunda</AlertTitle>
+      <AlertDescription>{message}</AlertDescription>
+      <AlertAction>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={onDismiss}
+          aria-label="Tutup pesan autentikasi"
+        >
+          <XIcon />
+        </Button>
+      </AlertAction>
+    </Alert>
+  )
+}
+
 export function LandingNavbar() {
-  const { resolvedTheme, setTheme } = useTheme()
+  const { setTheme } = useTheme()
   const { data: session, isPending } = authClient.useSession()
   const [authError, setAuthError] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(false)
 
   const handleGoogleSignIn = async () => {
     setAuthError(null)
@@ -66,7 +113,10 @@ export function LandingNavbar() {
   }
 
   const toggleTheme = () => {
-    setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
+    const isDark =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('dark')
+    setTheme(isDark ? 'light' : 'dark')
   }
 
   const isAuthenticated = Boolean(session?.user)
@@ -103,13 +153,9 @@ export function LandingNavbar() {
                 />
               }
             >
-              {resolvedTheme === 'dark' ? <SunIcon /> : <MoonIcon />}
+              <ThemeToggleIcon />
             </TooltipTrigger>
-            <TooltipContent>
-              {resolvedTheme === 'dark'
-                ? 'Beralih ke mode terang'
-                : 'Beralih ke mode gelap'}
-            </TooltipContent>
+            <TooltipContent>Ganti mode terang atau gelap</TooltipContent>
           </Tooltip>
 
           {isAuthenticated || isPending ? (
@@ -145,12 +191,12 @@ export function LandingNavbar() {
             onClick={toggleTheme}
             aria-label="Ubah tema tampilan"
           >
-            {resolvedTheme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            <ThemeToggleIcon />
           </Button>
 
           {isAuthenticated && <BetterAuthHeader />}
 
-          <Sheet>
+          <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
             <SheetTrigger
               render={
                 <Button
@@ -193,6 +239,12 @@ export function LandingNavbar() {
                 <>
                   <Separator className="my-2" />
                   <div className="grid grid-cols-1 gap-2 px-4">
+                    {authError && (
+                      <AuthErrorBanner
+                        message={authError}
+                        onDismiss={() => setAuthError(null)}
+                      />
+                    )}
                     <Button
                       variant="outline"
                       disabled={signingIn}
@@ -219,13 +271,12 @@ export function LandingNavbar() {
         </div>
       </div>
 
-      {authError && (
+      {authError && !sheetOpen && (
         <div className="mx-auto w-full max-w-[1180px] px-4 pb-3 sm:px-6">
-          <Alert variant="destructive">
-            <AlertCircleIcon />
-            <AlertTitle>Autentikasi tertunda</AlertTitle>
-            <AlertDescription>{authError}</AlertDescription>
-          </Alert>
+          <AuthErrorBanner
+            message={authError}
+            onDismiss={() => setAuthError(null)}
+          />
         </div>
       )}
     </header>
