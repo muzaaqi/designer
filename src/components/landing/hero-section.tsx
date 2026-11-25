@@ -1,11 +1,10 @@
-import { ArrowRightIcon, SparklesIcon, StarIcon } from 'lucide-react'
+import { ArrowRightIcon, StarIcon } from 'lucide-react'
 import {
   Avatar,
   AvatarFallback,
   AvatarGroup,
   AvatarImage,
 } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 
 const HERO_IMAGE =
@@ -36,12 +35,7 @@ export function HeroSection() {
 
       <div className="relative mx-auto grid w-full max-w-295 grid-cols-1 items-center gap-10 px-4 pt-12 pb-0 sm:px-6 lg:min-h-165 lg:grid-cols-12 lg:gap-16 lg:py-0">
         <div className="relative z-10 pb-6 lg:col-span-6 lg:py-14">
-          <Badge variant="editorial">
-            <SparklesIcon data-icon="inline-start" />
-            Marketplace desainer interior terkurasi
-          </Badge>
-
-          <h1 className="mt-5 max-w-162.5 font-serif-editorial text-4xl leading-none font-normal tracking-tight text-white sm:text-5xl lg:text-6xl">
+          <h1 className="max-w-162.5 font-serif-editorial text-4xl leading-none font-normal tracking-tight text-white sm:text-5xl lg:text-6xl">
             Temukan Desainer &amp; Inspirasi{' '}
             <em className="text-beige">Ruangan Impian</em> Anda
           </h1>

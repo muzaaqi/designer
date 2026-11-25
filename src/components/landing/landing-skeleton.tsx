@@ -23,7 +23,6 @@ export function LandingSkeleton() {
       <section className="bg-navy-dark py-12 lg:py-16">
         <div className="mx-auto grid w-full max-w-295 grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:gap-16">
           <div className="flex flex-col gap-5 lg:col-span-6">
-            <Skeleton surface="dark" className="h-6 w-56" />
             <Skeleton surface="dark" className="h-14 w-full max-w-lg" />
             <Skeleton surface="dark" className="h-14 w-4/5 max-w-md" />
             <Skeleton surface="dark" className="h-16 w-full max-w-md" />
