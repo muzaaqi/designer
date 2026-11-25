@@ -10,7 +10,7 @@ Generic freelance marketplaces do not fit interior design work. Clients struggle
 
 ### 1.2 Solution
 
-A vertical two-sided marketplace connecting clients with freelance interior designers. It offers a structured **Spatial Brief Builder**, an offer-based pricing flow where each designer quotes their own price and duration, a payment flow where funds are held until the client approves, and a per-order workspace with versioned deliveries, revision requests and chat.
+A vertical two-sided marketplace connecting clients with freelance interior designers. It offers a dual-mode **Explore catalog** (designers and room inspirations with search & saved favorites), a structured **Spatial Brief Builder**, an offer-based pricing flow where each designer quotes their own price and duration, DOKU escrow payments held until client approval, a **client & designer dashboard**, completed-order **reviews & ratings**, and a per-order workspace with versioned deliveries, revision requests, and **real-time WebSocket chat with R2 file attachments**.
 
 ### 1.3 Course context
 
@@ -28,13 +28,14 @@ This is a frontend design course project. The goal is a polished, working interf
 | In scope | Out of scope |
 | :-- | :-- |
 | Google sign-in with role selection (client or designer) | Disputes, refunds, admin panel |
-| Designer catalog, profile, self-managed portfolio | Auto-release of funds, withdrawals, platform commission |
-| Spatial Brief Builder and Brief Card | Designer identity verification (KYC) |
-| Designer offer (price, duration, deliverables); client accepts or declines before payment | Reviews and ratings |
-| Doku Checkout (sandbox) and append-only ledger | Notifications (email, WhatsApp, push) |
-| Order workspace: versions, revisions, approval | Material estimate calculator, in-browser 3D modeler |
-| Order chat with polling (TanStack Query) | Contractor or construction management |
-| Designer dashboard |  |
+| Dual-mode Explore (Designers & Room Inspirations from portfolio) with search & filters | Auto-release of funds, withdrawals, platform commission |
+| Designer profile (bio, city/location, online status, portfolio, starting price) & Saved Inspirations / Favorites | Designer identity verification (KYC) |
+| Spatial Brief Builder and Brief Card (with optional saved inspirations) | External notifications (email, WhatsApp, push) |
+| Designer offer (price, duration, deliverables); client accepts or declines before payment | Material estimate calculator, in-browser 3D modeler |
+| Doku Checkout (sandbox) and append-only ledger | Contractor or construction management |
+| Order workspace: versions, revisions, approval & completed-order reviews/ratings | Standalone admin-curated `RoomModels` entity separate from designer portfolios |
+| Real-time WebSocket order chat (presence online/offline, read receipts, R2 image & file attachments) |  |
+| Client dashboard ("Pesanan Saya" + Favorites) & Designer dashboard |  |
 
 ## 4. Screens and functional requirements
 
@@ -43,15 +44,15 @@ This is a frontend design course project. The goal is a polished, working interf
 - **FR-01:** Sign in with Google through Better Auth.
 - **FR-02:** On first sign-in the user must choose a role: *Client* or *Designer*. The role is validated on the server and limited to these two values.
 
-### 4.2 Designer catalog
+### 4.2 Explore & Designer catalog
 
-- **FR-03:** Grid of designers with filters: room type, design style, starting price range.
-- **FR-04:** Loading skeletons and empty states for every list.
+- **FR-03:** Dual-mode Explore page (`/catalog`) switching between **Designers** (default) and **Room Inspirations** (portfolio items), paired with a search bar (designer name, style, city/location) and filters: room type, design style, starting price range, minimum rating, city/location, and designer online status.
+- **FR-04:** Designer cards display avatar, name, city/location, online/offline indicator, bio/specialty, average rating & review count (from completed orders), portfolio previews, style/room tags, and optional "starting from" price. Portfolio/inspiration cards include a **Save / Favorite** action. Every list provides loading skeletons and empty states.
 
 ### 4.3 Designer profile
 
-- **FR-05:** Bio, image-led gallery, and an optional "starting from" price set by the designer (used for catalog filtering).
-- **FR-06:** "Apply" action that opens the application form.
+- **FR-05:** Bio, city/location, online/offline status, image-led portfolio gallery (categorized by room type with optional completion year), verified client reviews & average rating summary, and an optional "starting from" price set by the designer (used for catalog filtering).
+- **FR-06:** "Apply" action that opens the application form (Spatial Brief Builder), plus portfolio item **Favorite** bookmarking so clients can attach saved inspirations later.
 
 ### 4.4 Application form (Spatial Brief Builder)
 
@@ -69,23 +70,30 @@ This is a frontend design course project. The goal is a polished, working interf
 - **FR-12:** The client reviews the offer and can **Accept** or **Decline**. Accepting moves the order to payment. An offer is valid for a limited time.
 - **FR-13:** A chat room opens as soon as the application is sent, so client and designer can ask questions and negotiate. If terms change, the designer sends a new offer, which supersedes the previous one.
 
-### 4.6 Order workspace
+### 4.6 Order workspace & reviews
 
-- **FR-14:** One page with the status timeline, Brief Card, accepted offer (price, duration, deliverables), version list (v1, v2, Final), and chat panel.
+- **FR-14:** One page with the status timeline, Brief Card, accepted offer (price, duration, deliverables), version list (v1, v2, Final), and **real-time WebSocket chat panel** (with online/offline status, read receipts, and R2 image/file attachments).
 - **FR-15:** After payment the order enters a consultation phase (chat only). The designer clicks **Start work** when ready; the estimated duration counts from that moment.
 - **FR-16:** Client actions on a delivered version: **Request revision** (note required) or **Approve design**.
 - **FR-17:** The platform sets no revision quota. If the offer states a maximum, a counter shows revisions used and allowed; once it is reached, the client can only approve or continue in chat.
 - **FR-18:** Approval unlocks permanent download of the original, uncompressed final files and releases the funds in the ledger.
+- **FR-18b:** Once an order reaches `completed`, the client can submit **one verified review (1–5 star rating and comment)** for that order. Uncompleted orders cannot be reviewed.
 
 ### 4.7 Checkout
 
 - **FR-19:** After the client accepts the offer, an order summary and a **Pay** button open Doku Checkout for the offered price.
 - **FR-20:** The return page polls the order status until the payment notification is processed.
 
-### 4.8 Designer dashboard
+### 4.8 Client dashboard ("Pesanan Saya")
 
-- **FR-21:** Incoming applications (send offer or decline), active orders with a duration countdown, portfolio manager (add, remove, categorize, set cover), and an optional "starting from" price.
-- **FR-22:** Balance summary: *In escrow* and *Available*, derived from the ledger. Withdrawal is not included.
+- **FR-21:** Order summary counts (active, awaiting payment, pending offer, completed) and order history list showing designer, room category, offered price, payment & order status, and direct links to checkout or the order workspace.
+- **FR-22:** **Saved Inspirations / Favorites** tab listing bookmarked portfolio items so clients can revisit or attach them directly inside the Spatial Brief Builder (`FR-07`).
+
+### 4.9 Designer dashboard
+
+- **FR-23:** Incoming applications (send offer or decline), active orders with a duration countdown, portfolio manager (add, remove, categorize, completion year, set cover), city/location, and an optional "starting from" price.
+- **FR-24:** **Reviews & Ratings summary** displaying verified client feedback and average rating from completed orders.
+- **FR-25:** Balance summary: *In escrow* and *Available*, derived from the ledger. Withdrawal is not included.
 
 ## 5. Order lifecycle
 
@@ -114,23 +122,27 @@ Cancellation is allowed only before payment. After payment there is no refund fl
 | `payment_received` | + amount |  |
 | `escrow_release` | − amount | + amount |
 
-## 7. Order chat
+## 7. Order chat (Real-Time WebSocket + R2 Files)
 
-- Chat uses **polling with TanStack Query**: the message list refetches every 3–5 seconds while the order workspace is open and the browser tab is visible.
-- A chat room is created as soon as the application is sent, so it serves negotiation before payment and consultation after payment.
-- Each poll asks only for messages newer than the last one received, using the last message id as a cursor.
-- Messages are written to Neon through a server endpoint; only the order's client and designer can read or send.
-- Sending uses an optimistic update, so the message appears immediately.
-- Message types: text, image attachment, and **revision note** (created when the client requests a revision).
-- Excluded: WebSockets, typing indicators, read receipts, presence.
+- Chat uses **real-time WebSockets** via Nitro (`features: { websocket: true }` / `defineWebSocketHandler` on Render Node.js), hydrated with initial history via TanStack Query and persisted in PostgreSQL (`messages`).
+- A chat room opens as soon as the application is sent (`applied` order), so it serves pre-payment negotiation, post-payment consultation, and revision discussion.
+- **Presence & read receipts:** Each peer connection updates `online/offline` status (`last_seen_at` when disconnected) and broadcasts message **read receipts** (`read_at`) and unread indicators per order.
+- **Authorization:** Both WebSocket upgrade and REST/server-function queries verify Better Auth session and enforce that only the order's `clientId` and `designerId` can join, read, send, or download chat attachments.
+- **Optimistic UI:** Sending renders immediately on the client with server ack + broadcast on persistence.
+- **Message types:**
+  1. `text` — standard conversation messages
+  2. `image` — chat images pre-compressed to **WebP** in browser and uploaded to Cloudflare R2
+  3. `file` — reference documents, floor plans, PDFs, or archives uploaded untouched to **Cloudflare R2** via presigned PUT URLs (downloaded via authorized presigned GET URLs)
+  4. `revision_note` — system/structured message created when the client requests a revision
+- Excluded: typing indicators and external push/WhatsApp/email alerts.
 
 ## 8. Files and media
 
 - Storage: **Cloudflare R2**.
-- Portfolio images, room photos, draft previews and chat images are compressed and converted to **WebP in the browser** before upload.
-- Final deliverables (ZIP, PDF, high-resolution images) are uploaded **untouched**.
+- Portfolio images, room photos, draft previews, and **chat preview images** are compressed and converted to **WebP in the browser** before upload.
+- **Chat file attachments** (PDFs, documents, sketches, ZIP references) and final deliverables (ZIP, PDF, high-resolution images) are uploaded **untouched**.
 - Uploads use **presigned PUT URLs** issued by the server (client uploads straight to R2; bucket CORS required).
-- Reads: portfolio images are public; room photos, drafts and finals are served through an authorized server route.
+- Reads: portfolio images are public; room photos, chat image/file attachments, drafts, and final deliverables are served through an authorized server route (`presigned GET URL`).
 
 ## 9. Architecture
 
@@ -140,12 +152,12 @@ Cancellation is allowed only before payment. After payment there is no refund fl
 | UI | shadcn/ui, TanStack Form, TanStack Query, Zod (shared schemas) |
 | Auth | Better Auth, Google provider, `role` field |
 | Database | Neon with Drizzle, serverless driver in WebSocket mode, one Pool per request (transactions for the ledger) |
-| Chat | Polling with TanStack Query (3–5 s) |
-| Files | R2 (or any S3-compatible object storage) |
+| Chat | Real-time WebSocket (Nitro `defineWebSocketHandler` on Node.js) + PostgreSQL persistence, presence & read receipts |
+| Files | R2 (or any S3-compatible object storage) for portfolio, brief photos, chat files/images & deliverables |
 | Payments | Doku Checkout sandbox |
 | Webhook testing | Render public staging/preview URL or tunnel (e.g. ngrok) for local dev |
 
-Main tables: `users`, `designer_profiles`, `portfolio_items`, `offers`, `orders`, `briefs`, `deliveries`, `messages`, `payments`, `ledger_entries`.
+Main tables: `users`, `designer_profiles`, `portfolio_items`, `favorites`, `offers`, `orders`, `briefs`, `deliveries`, `messages`, `reviews`, `payments`, `ledger_entries`.
 
 ## 10. Visual direction
 
@@ -172,8 +184,8 @@ These defaults were applied where the decision was missing or needs confirmation
 
 ## 12. Delivery order
 
-1. Foundation: auth, role onboarding, schema, catalog, designer profile and portfolio management.
-2. Order intake: application form, chat, designer offer, client accept or decline.
+1. Foundation: auth, role onboarding, schema, dual-mode Explore (designers & room inspirations + search/filters), designer profile, favorites, and portfolio management.
+2. Order intake & communication: Spatial Brief Builder, real-time WebSocket chat (+ R2 files, online status, read receipts), designer offer, client accept or decline.
 3. Payments: Doku checkout, notification handling, ledger.
-4. Workspace: file uploads, versions, revisions, approval.
-5. Designer dashboard and visual polish.
+4. Workspace & reputation: deliverable uploads, versions, revisions, approval, completed-order reviews & ratings.
+5. Client ("Pesanan Saya") & designer dashboards and visual polish.

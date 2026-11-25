@@ -125,7 +125,7 @@ To prevent flat monotony without gradients, public landing sections alternate su
 ## 4. Container Geometry Standard
 
 1. **Wide Gallery Canvas (`max-w-7xl` / `1180px`):**  
-   Reserved for Landing page sections (`src/routes/index.tsx`) and Designer Catalog exploration grid (`src/routes/catalog/index.tsx`):
+   Reserved for Landing page sections (`src/routes/index.tsx`), Explore / Catalog (`/catalog` — Designers & Room Inspirations dual-mode tabs, search, and filters), and saved inspiration galleries:
    ```tsx
    <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">...</div>
    ```
@@ -134,8 +134,8 @@ To prevent flat monotony without gradients, public landing sections alternate su
    Strictly required for all form-heavy and workspace routes:
    - Spatial Brief Builder (`/apply/$designerId`)
    - Brief Card & Offer negotiation view
-   - Order Workspace (`/orders/$orderId` — status timeline, versions, revisions, chat)
-   - Designer Portfolio & Order Dashboard (`/dashboard`)
+   - Order Workspace (`/orders/$orderId` — status timeline, versions, revisions, real-time WebSocket chat with R2 file attachments)
+   - Client Dashboard ("Pesanan Saya" & Saved Inspirations) and Designer Dashboard (`/dashboard`)
    ```tsx
    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 lg:py-12">...</div>
    ```
@@ -164,8 +164,9 @@ Custom styling must live in `src/components/ui/*.tsx`. Do not bypass variants wi
 4. **Card / Subtle Action:** `variant="outline"` (1px navy/border outline, matching `.portfolio-button`) or `variant="ghost"`.
 
 ### Rule 4 — Reference-to-PRD Scope Guardrails
-While `referrences/landing.tsx` serves as the visual north star, live data components must honor [`PRD.md`](PRD.md) Section 3 scope boundaries:
-- **Designer Cards:** Display cover image, designer avatar/name, city/bio excerpt, style/room tags, optional *"Mulai dari Rp ..."* starting price, and `"Lihat Profil"` CTA. Do **not** implement fake star ratings or review counts (out of scope in PRD).
+While `referrences/landing.tsx` serves as the visual north star, live data and landing components must honor [`PRD.md`](PRD.md) Section 3 scope boundaries:
+- **Designer Cards & Explore:** Display cover image, designer avatar/name, city/location, subtle online/offline presence dot, bio excerpt, verified average rating & review count (computed strictly from completed-order database `reviews`; omit or show *"Belum ada ulasan"* when unreviewed — never fabricate mock ratings), style/room tags, optional *"Mulai dari Rp ..."* starting price, **Save / Favorite** toggle on inspirations, and *"Lihat Profil"* CTA.
+- **Honest Marketing Copy:** Public landing sections (Hero, Testimonial Spotlight) must never display fabricated metrics (no invented `500+` counts, fake `4.9` scores, or fake percentage badges).
 - **Deliverables Copy:** Focus on `Visual 2D/3D`, `Gambar Kerja Teknis`, and `Revisi Terstruktur` (avoid `RAB / BoQ` material calculator claims as material calculation is out of scope).
 
 ### Rule 5 — Mandatory Route Resilience

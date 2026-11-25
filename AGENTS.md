@@ -13,7 +13,7 @@ It addresses the core frictions of generic freelance platforms through:
 1. **Spatial Brief Builder:** Multi-step structured room capture (dimensions, photos, floor plan, style).
 2. **Offer-Based Pricing:** Desainer quotes custom price, duration, deliverables, and revision quotas after reviewing the Brief Card.
 3. **Escrow & Append-Only Ledger:** Upfront payment held safely via DOKU Checkout sandbox; released to designer upon client approval.
-4. **Order Workspace:** Versioned delivery pipeline (v1, v2, Final), revision loops with mandatory notes, and polling chat.
+4. **Order Workspace:** Versioned delivery pipeline (v1, v2, Final), revision loops with mandatory notes, and real-time WebSocket chat with R2 file attachments.
 
 - **Stack:** TanStack Start (React 19, Vite, Nitro) deployed on **Render (Node.js)**
 - **Database:** PostgreSQL on Neon Serverless (`@neondatabase/serverless`) via Drizzle ORM
@@ -54,9 +54,9 @@ This project uses the modern Base UI variant of shadcn (`base-vega`).
 ### Rule 3 — Modular Drizzle Schema (`src/server/db/schema/`)
 Never put all database definitions into a single `schema.ts`. Schemas are partitioned by domain:
 - `auth.ts` — Better Auth tables (`user`, `session`, `account`, `verification`)
-- `designers.ts` — `designer_profiles`, `portfolio_items`
-- `orders.ts` — `briefs`, `orders`, `offers`, `deliveries`
-- `chat.ts` — `messages`
+- `designers.ts` — `designer_profiles` (+ `city`, `last_seen_at`), `portfolio_items`, `favorites` (saved inspirations)
+- `orders.ts` — `briefs`, `orders`, `offers`, `deliveries`, `reviews` (1–5 star ratings & comments per completed order)
+- `chat.ts` — `messages` (text, R2 image & file attachments, `read_at` read receipts, `revision_note` entries)
 - `ledger.ts` — `payments`, `ledger_entries`
 - `index.ts` — Central barrel re-exporting all tables
 
@@ -84,10 +84,11 @@ Never put all database definitions into a single `schema.ts`. Schemas are partit
   - Handler must be idempotent (safe against DOKU redelivery).
 
 ### Rule 7 — Cloudflare R2 Direct Uploads via Presigned PUT URLs
-- File uploads (room photos, portfolio images, deliverables) must never buffer through the server.
+- File uploads (room photos, portfolio images, **chat images & file attachments**, deliverables) must never buffer through the server.
 - Server function issues a Presigned PUT URL via `@aws-sdk/s3-request-presigner`.
 - Client uploads directly to R2 bucket.
-- Client pre-compresses preview images to **WebP** in the browser before upload; final deliverables (ZIP, PDF) are uploaded untouched.
+- Client pre-compresses preview/portfolio/chat images to **WebP** in the browser before upload; **chat document/file attachments** (PDF, ZIP, sketches) and final deliverables (ZIP, PDF) are uploaded untouched.
+- Private assets (room photos, chat attachments, draft previews, final deliverables) are read via authorized Presigned GET URLs (`generateR2PresignedGetUrl`).
 
 ### Rule 8 — Route Resilience & Standard Desktop Geometry
 - Every route in `src/routes/` must provide:
@@ -105,6 +106,11 @@ Never put all database definitions into a single `schema.ts`. Schemas are partit
 - Format: `type(scope): description` (e.g. `feat(brief): add 3-step spatial form`).
 - Never add `Co-Authored-By: ...` or automated AI attribution lines to git commits or pull requests.
 
+### Rule 11 — Real-Time WebSocket Chat on Render (Node.js / Nitro)
+- Order chat runs over Nitro WebSockets (`features: { websocket: true }` and `defineWebSocketHandler`) deployed on Render's persistent Node.js server.
+- Every WebSocket peer connection must authenticate the Better Auth session and verify order membership (`order.clientId` or `order.designerId`) before subscribing or broadcasting.
+- Persist every text/image/file message and read receipt (`read_at`) to PostgreSQL (`messages`) so chat history, attachments, and online presence (`last_seen_at`) stay consistent across reconnects.
+
 ---
 
 ## 3. Directory Structure
@@ -114,10 +120,10 @@ src/
 ├── components/
 │   ├── ui/                    # shadcn Base UI primitives (button, card, input, etc.)
 │   ├── brief/                 # Spatial Brief Builder form & Brief Card
-│   ├── catalog/               # Designer grid, filters, and cards
-│   ├── order/                 # Workspace order timeline, deliverable versioning
-│   ├── chat/                  # Order chat with polling TanStack Query
-│   └── dashboard/             # Designer portfolio and order dashboard
+│   ├── catalog/               # Dual-mode Explore (designers & room inspirations), search & filters
+│   ├── order/                 # Workspace order timeline, deliverable versioning & completed-order reviews
+│   ├── chat/                  # Real-time WebSocket chat, presence, read receipts & R2 file attachments
+│   └── dashboard/             # Client ("Pesanan Saya" + favorites) & designer portfolio/order/review dashboard
 ├── lib/
 │   ├── utils.ts               # cn export
 │   ├── auth-client.ts         # Better Auth client for React
