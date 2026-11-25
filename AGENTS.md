@@ -1,0 +1,146 @@
+# AGENTS.md — Technical Operating Manual for Designer Marketplace
+
+> **Read this file in full before planning, writing code, or modifying any file in this repository.**  
+> This document is the single source of truth for architectural rules, team workflows, and engineering conventions.  
+> For product requirements and domain specifications, refer to [`PRD.md`](PRD.md).
+
+---
+
+## 1. Project Overview
+
+**Designer Marketplace** is a specialized two-sided marketplace connecting clients with freelance interior designers.
+It addresses the core frictions of generic freelance platforms through:
+1. **Spatial Brief Builder:** Multi-step structured room capture (dimensions, photos, floor plan, style).
+2. **Offer-Based Pricing:** Desainer quotes custom price, duration, deliverables, and revision quotas after reviewing the Brief Card.
+3. **Escrow & Append-Only Ledger:** Upfront payment held safely via DOKU Checkout sandbox; released to designer upon client approval.
+4. **Order Workspace:** Versioned delivery pipeline (v1, v2, Final), revision loops with mandatory notes, and polling chat.
+
+- **Stack:** TanStack Start (React 19, Vite, Nitro) deployed on **Render (Node.js)**
+- **Database:** PostgreSQL on Neon Serverless (`@neondatabase/serverless`) via Drizzle ORM
+- **Authentication:** Better Auth (Google OAuth 2.0 with explicit role onboarding: `client` or `designer`)
+- **Payments:** DOKU Checkout Sandbox (Non-SNAP HMAC-SHA256 signature protocol)
+- **Object Storage:** Cloudflare R2 / S3-compatible storage via Presigned PUT URLs
+- **Design System:** shadcn/ui with Base UI (`@base-ui/react`), Tailwind CSS v4, minimal monochrome gallery aesthetic
+
+---
+
+## 2. Core Architecture Rules (Enforced Without Exception)
+
+### Rule 1 — Base UI Primitives (`@base-ui/react`), NOT Radix UI
+This project uses the modern Base UI variant of shadcn (`base-vega`).
+- **NEVER use `asChild`**. Radix's `asChild` prop does not exist on Base UI components.
+- **ALWAYS use the `render` prop** for polymorphism:
+  ```tsx
+  // BENAR:
+  <Button render={<Link to="/catalog" />}>Lihat Katalog</Button>
+
+  // SALAH (akan melempar runtime error):
+  <Button asChild><Link to="/catalog">Lihat Katalog</Link></Button>
+  ```
+
+### Rule 2 — Zero Direct DB Access on Client & Server Functions Isolation
+- Browser components must **never** import `db` or access database credentials.
+- All server queries and mutations run inside `createServerFn` under `src/server/functions/`.
+- Separate pure business logic from the transport handler to ensure easy unit testing:
+  ```ts
+  // Pure logic
+  export async function getDesignerCatalogLogic(filters: CatalogFilters) { ... }
+  // Server function wrapper
+  export const getDesignerCatalog = createServerFn({ method: 'GET' })
+    .validator((d: unknown) => filterSchema.parse(d))
+    .handler(async ({ data }) => getDesignerCatalogLogic(data))
+  ```
+
+### Rule 3 — Modular Drizzle Schema (`src/server/db/schema/`)
+Never put all database definitions into a single `schema.ts`. Schemas are partitioned by domain:
+- `auth.ts` — Better Auth tables (`user`, `session`, `account`, `verification`)
+- `designers.ts` — `designer_profiles`, `portfolio_items`
+- `orders.ts` — `briefs`, `orders`, `offers`, `deliveries`
+- `chat.ts` — `messages`
+- `ledger.ts` — `payments`, `ledger_entries`
+- `index.ts` — Central barrel re-exporting all tables
+
+### Rule 4 — Database Casing Convention
+- TypeScript column properties must use `camelCase`.
+- PostgreSQL physical columns must use `snake_case`.
+  ```ts
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  startingPrice: integer('starting_price'),
+  ```
+
+### Rule 5 — Append-Only Ledger & Financial Invariants
+- Balances are **never** updated directly via `UPDATE` statements.
+- Every financial movement writes an immutable row into `ledger_entries` inside a database transaction (`db.transaction`):
+  - `payment_received` (+ escrow)
+  - `escrow_release` (- escrow, + designer available)
+- Designer balances (*In Escrow* and *Available*) are calculated via SQL `SUM` aggregations.
+
+### Rule 6 — DOKU Checkout Non-SNAP Signature Security
+- Creation: Digest over raw JSON body via SHA-256, signed using HMAC-SHA256 (`node:crypto`).
+- Webhook verification:
+  - Must compare signature using `crypto.timingSafeEqual` to prevent timing attacks.
+  - Must verify `Request-Timestamp` drift (< 300 seconds).
+  - Must verify signature against the **raw request body**.
+  - Handler must be idempotent (safe against DOKU redelivery).
+
+### Rule 7 — Cloudflare R2 Direct Uploads via Presigned PUT URLs
+- File uploads (room photos, portfolio images, deliverables) must never buffer through the server.
+- Server function issues a Presigned PUT URL via `@aws-sdk/s3-request-presigner`.
+- Client uploads directly to R2 bucket.
+- Client pre-compresses preview images to **WebP** in the browser before upload; final deliverables (ZIP, PDF) are uploaded untouched.
+
+### Rule 8 — Route Resilience & Standard Desktop Geometry
+- Every route in `src/routes/` must provide:
+  - `pendingComponent`: Base UI Skeletons matching the page layout.
+  - `errorComponent`: Resilient error UI with human-centered copy and a "Coba Lagi" action.
+- **Container Geometry Standard:**
+  - Catalog & Landing: `max-w-7xl`
+  - Operational & Workspaces (Brief form, order workspace, dashboard): `mx-auto w-full max-w-4xl px-4 py-8`
+
+### Rule 9 — Universal Zero Emoji Policy & Strict Lucide Icons
+- Emojis are strictly forbidden in UI components, buttons, badges, status indicators, and documentation.
+- Always use official **Lucide React icons** (`*Icon` or standard named imports).
+
+### Rule 10 — Clean Git Commit Format & Zero AI Attribution
+- Format: `type(scope): description` (e.g. `feat(brief): add 3-step spatial form`).
+- Never add `Co-Authored-By: ...` or automated AI attribution lines to git commits or pull requests.
+
+---
+
+## 3. Directory Structure
+
+```
+src/
+├── components/
+│   ├── ui/                    # shadcn Base UI primitives (button, card, input, etc.)
+│   ├── brief/                 # Spatial Brief Builder form & Brief Card
+│   ├── catalog/               # Designer grid, filters, and cards
+│   ├── order/                 # Workspace order timeline, deliverable versioning
+│   ├── chat/                  # Order chat with polling TanStack Query
+│   └── dashboard/             # Designer portfolio and order dashboard
+├── lib/
+│   ├── utils.ts               # cn export
+│   ├── auth-client.ts         # Better Auth client for React
+│   └── schema/                # Isomorphic Zod validation schemas
+├── routes/                    # TanStack Router file-based routes
+└── server/                    # Server-only code (isolated from client bundle)
+    ├── env.ts                 # Type-safe Zod server environment validator
+    ├── auth.ts                # Better Auth server configuration with Drizzle adapter
+    ├── db/
+    │   ├── index.ts           # Neon connection pool with interactive transaction support
+    │   └── schema/            # Modular Drizzle schemas
+    ├── functions/             # TanStack Start server functions (createServerFn)
+    └── services/
+        ├── doku.ts            # DOKU Checkout adapter & webhook verifier
+        └── r2.ts              # Presigned PUT and GET URL generator
+```
+
+---
+
+## 4. Quality Gates & Verification Commands
+
+Before committing or claiming completion of any phase:
+1. **Linter & Design Enforcement:** `bun run lint` (ESLint + `@shadcn/lint` with `shadcn/no-restyle`)
+2. **Type Check:** `bun x tsc --noEmit`
+3. **Build Test:** `bun run build`
+4. **Database Check:** `bun run db:generate`

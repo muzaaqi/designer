@@ -1,0 +1,30 @@
+{
+  "bundler": "vite",
+  "projectName": "designer",
+  "mode": "file-router",
+  "typescript": true,
+  "packageManager": "bun",
+  "includeExamples": false,
+  "tailwind": true,
+  "projectPreset": "default",
+  "routerOnly": false,
+  "addOnOptions": {
+    "drizzle": {
+      "database": "postgresql"
+    }
+  },
+  "git": true,
+  "install": true,
+  "intent": true,
+  "version": 1,
+  "framework": "react",
+  "chosenAddOns": [
+    "eslint",
+    "render",
+    "drizzle",
+    "form",
+    "better-auth",
+    "tanstack-query",
+    "neon"
+  ]
+}
