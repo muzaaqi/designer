@@ -8,6 +8,9 @@ import {
   formatStartingPrice,
 } from '@/lib/schema/landing'
 import { getLandingDataLogic } from '@/server/functions/landing'
+import { LANDING_NAV_ITEMS } from '@/components/landing/landing-navbar'
+import { BrandLogo } from '@/components/landing/brand-logo'
+import { SectionHead } from '@/components/landing/section-head'
 
 describe('Task 1: Design System Primitives & ThemeProvider', () => {
   it('buttonVariants exposes beige and navy-outline brand variants', () => {
@@ -103,5 +106,24 @@ describe('Task 2: Landing Schemas & Server Data Layer', () => {
         },
       }),
     ).rejects.toThrow('DB connection failed')
+  })
+})
+
+describe('Task 3: Navbar, BrandLogo & SectionHead', () => {
+  it('LANDING_NAV_ITEMS exposes expected section anchors and human-centered labels', () => {
+    expect(LANDING_NAV_ITEMS.map((item) => item.href)).toEqual([
+      '#rooms',
+      '#designers',
+      '#how',
+      '#about',
+    ])
+    expect(LANDING_NAV_ITEMS.every((item) => item.label.trim().length > 0)).toBe(
+      true,
+    )
+  })
+
+  it('BrandLogo and SectionHead components are exported', () => {
+    expect(typeof BrandLogo).toBe('function')
+    expect(typeof SectionHead).toBe('function')
   })
 })
