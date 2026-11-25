@@ -11,6 +11,8 @@ import { getLandingDataLogic } from '@/server/functions/landing'
 import { LANDING_NAV_ITEMS } from '@/components/landing/landing-navbar'
 import { BrandLogo } from '@/components/landing/brand-logo'
 import { SectionHead } from '@/components/landing/section-head'
+import { LANDING_DELIVERABLES } from '@/components/landing/services-section'
+import { TESTIMONIAL_STORIES } from '@/components/landing/testimonial-section'
 
 describe('Task 1: Design System Primitives & ThemeProvider', () => {
   it('buttonVariants exposes beige and navy-outline brand variants', () => {
@@ -125,5 +127,27 @@ describe('Task 3: Navbar, BrandLogo & SectionHead', () => {
   it('BrandLogo and SectionHead components are exported', () => {
     expect(typeof BrandLogo).toBe('function')
     expect(typeof SectionHead).toBe('function')
+  })
+})
+
+describe('Task 5: Deliverables & Testimonial Spotlight Data', () => {
+  it('LANDING_DELIVERABLES matches PRD scope without out-of-scope BoQ/RAB calculator', () => {
+    const titles = LANDING_DELIVERABLES.map((item) => item.title)
+    expect(titles).toEqual([
+      'Visual 2D/3D',
+      'Gambar Kerja Teknis',
+      'Revisi Terstruktur',
+    ])
+    expect(titles.join(' ')).not.toContain('RAB')
+    expect(titles.join(' ')).not.toContain('BoQ')
+  })
+
+  it('TESTIMONIAL_STORIES contains 4 complete client spotlight entries', () => {
+    expect(TESTIMONIAL_STORIES.length).toBe(4)
+    for (const story of TESTIMONIAL_STORIES) {
+      expect(story.quote.trim().length).toBeGreaterThan(20)
+      expect(story.clientName.trim().length).toBeGreaterThan(0)
+      expect(story.projectLocation.trim().length).toBeGreaterThan(0)
+    }
   })
 })

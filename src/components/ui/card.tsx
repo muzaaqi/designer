@@ -5,20 +5,31 @@ function Card({
   className,
   size = "default",
   variant = "default",
+  tone = "default",
+  interactive = false,
   ...props
 }: React.ComponentProps<"div"> & {
   size?: "default" | "sm"
-  variant?: "default" | "flush" | "media-top"
+  variant?: "default" | "flush" | "matrix" | "media-top"
+  tone?: "default" | "beige"
+  interactive?: boolean
 }) {
   return (
     <div
       data-slot="card"
       data-size={size}
       data-variant={variant}
+      data-tone={tone}
       className={cn(
-        "group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-sm text-card-foreground shadow-xs ring-1 ring-foreground/10 [--card-spacing:--spacing(6)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(4)] *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        "group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl py-(--card-spacing) text-sm shadow-xs ring-1 ring-foreground/10 [--card-spacing:--spacing(6)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(4)] *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        tone === "beige"
+          ? "bg-beige text-beige-foreground ring-0"
+          : "bg-card text-card-foreground",
         variant === "media-top" && "pt-0",
         variant === "flush" && "gap-0 p-0 shadow-none ring-0",
+        variant === "matrix" && "gap-0 p-0 shadow-sm ring-1 ring-border",
+        interactive &&
+          "transition-all duration-200 hover:-translate-y-1 hover:shadow-md",
         className
       )}
       {...props}
