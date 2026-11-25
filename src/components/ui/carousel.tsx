@@ -176,8 +176,10 @@ function CarouselPrevious({
   className,
   variant = "outline",
   size = "icon-sm",
+  shape = "pill",
+  placement = "edge",
   ...props
-}: React.ComponentProps<typeof Button>) {
+}: React.ComponentProps<typeof Button> & { placement?: "edge" | "inline" }) {
   const { orientation, scrollPrev, canScrollPrev } = useCarousel()
 
   return (
@@ -185,11 +187,15 @@ function CarouselPrevious({
       data-slot="carousel-previous"
       variant={variant}
       size={size}
+      shape={shape}
       className={cn(
-        "absolute touch-manipulation rounded-full",
-        orientation === "horizontal"
-          ? "inset-y-0 -left-12 my-auto"
-          : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
+        "touch-manipulation",
+        placement === "edge" && [
+          "absolute",
+          orientation === "horizontal"
+            ? "inset-y-0 -left-12 my-auto"
+            : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
+        ],
         className
       )}
       disabled={!canScrollPrev}
@@ -197,7 +203,7 @@ function CarouselPrevious({
       {...props}
     >
       <ChevronLeftIcon />
-      <span className="sr-only">Previous slide</span>
+      <span className="sr-only">Slide sebelumnya</span>
     </Button>
   )
 }
@@ -206,8 +212,10 @@ function CarouselNext({
   className,
   variant = "outline",
   size = "icon-sm",
+  shape = "pill",
+  placement = "edge",
   ...props
-}: React.ComponentProps<typeof Button>) {
+}: React.ComponentProps<typeof Button> & { placement?: "edge" | "inline" }) {
   const { orientation, scrollNext, canScrollNext } = useCarousel()
 
   return (
@@ -215,11 +223,15 @@ function CarouselNext({
       data-slot="carousel-next"
       variant={variant}
       size={size}
+      shape={shape}
       className={cn(
-        "absolute touch-manipulation rounded-full",
-        orientation === "horizontal"
-          ? "inset-y-0 -right-12 my-auto"
-          : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
+        "touch-manipulation",
+        placement === "edge" && [
+          "absolute",
+          orientation === "horizontal"
+            ? "inset-y-0 -right-12 my-auto"
+            : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
+        ],
         className
       )}
       disabled={!canScrollNext}
@@ -227,7 +239,7 @@ function CarouselNext({
       {...props}
     >
       <ChevronRightIcon />
-      <span className="sr-only">Next slide</span>
+      <span className="sr-only">Slide berikutnya</span>
     </Button>
   )
 }
