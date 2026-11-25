@@ -17,8 +17,8 @@ export function LandingFooter() {
           <div className="lg:col-span-2">
             <BrandLogo light />
             <p className="mt-6 mb-5 max-w-65 text-xs leading-relaxed text-white/55">
-              Mewujudkan ruang yang lebih personal melalui kolaborasi dengan
-              desainer interior independen terbaik Indonesia.
+              Bantu kamu menata ulang ruangan bersama desainer interior pilihan,
+              dengan harga jelas di awal dan pembayaran yang aman.
             </p>
             <div className="flex gap-2">
               <Tooltip>
@@ -26,7 +26,7 @@ export function LandingFooter() {
                   render={
                     <a
                       href="#top"
-                      aria-label="Portofolio Ruang Desain"
+                      aria-label="Katalog Ruang Desain"
                       className={cn(
                         buttonVariants({
                           variant: 'outline-dark',
@@ -40,7 +40,7 @@ export function LandingFooter() {
                 >
                   <GlobeIcon />
                 </TooltipTrigger>
-                <TooltipContent>Katalog Ruang Desain</TooltipContent>
+                <TooltipContent>Kembali ke atas</TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -48,7 +48,7 @@ export function LandingFooter() {
                   render={
                     <a
                       href="mailto:hello@ruangdesain.id"
-                      aria-label="Hubungi Ruang Desain"
+                      aria-label="Email Ruang Desain"
                       className={cn(
                         buttonVariants({
                           variant: 'outline-dark',
@@ -62,74 +62,74 @@ export function LandingFooter() {
                 >
                   <MessageSquareIcon />
                 </TooltipTrigger>
-                <TooltipContent>Kirim pesan ke tim kami</TooltipContent>
+                <TooltipContent>Kirim email ke tim kami</TooltipContent>
               </Tooltip>
             </div>
           </div>
 
           <div className="flex flex-col items-start gap-3">
             <h3 className="font-sans text-xs font-semibold tracking-widest text-beige uppercase">
-              Sitemap
+              Navigasi
             </h3>
             <a
               href="#designers"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              Find Designers
+              Cari Desainer
             </a>
             <a
               href="#how"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              How It Works
+              Cara Kerja
             </a>
             <a
               href="#services"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              Deliverables
+              Hasil Desain
             </a>
             <a
               href="#about"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              About Us
+              Tentang Kami
             </a>
           </div>
 
           <div className="flex flex-col items-start gap-3">
             <h3 className="font-sans text-xs font-semibold tracking-widest text-beige uppercase">
-              Browse by Room
+              Kategori Ruang
             </h3>
             <a
               href="#rooms"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              Living Room
+              Kamar Tidur
             </a>
             <a
               href="#rooms"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              Bedroom
+              Kamar Mandi
             </a>
             <a
               href="#rooms"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              Kitchen &amp; Dining
+              Dapur
             </a>
             <a
               href="#rooms"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              Home Office
+              Ruang Kerja
             </a>
           </div>
 
           <div className="flex flex-col items-start gap-3">
             <h3 className="font-sans text-xs font-semibold tracking-widest text-beige uppercase">
-              Legal
+              Info &amp; Bantuan
             </h3>
             <a
               href="#how"
@@ -147,13 +147,13 @@ export function LandingFooter() {
               href="#how"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
-              Perlindungan Escrow
+              Keamanan Pembayaran
             </a>
           </div>
 
           <div className="flex flex-col items-start gap-3">
             <h3 className="font-sans text-xs font-semibold tracking-widest text-beige uppercase">
-              Contact
+              Kontak
             </h3>
             <a
               href="mailto:hello@ruangdesain.id"
@@ -169,8 +169,8 @@ export function LandingFooter() {
         <Separator tone="dark" />
 
         <div className="flex flex-col justify-between gap-2 pt-6 text-xs text-white/40 sm:flex-row">
-          <span>© 2026 Ruang Desain. All rights reserved.</span>
-          <span>Made with intention in Indonesia.</span>
+          <span>© 2026 Ruang Desain. Hak cipta dilindungi.</span>
+          <span>Dibuat di Indonesia.</span>
         </div>
       </div>
     </footer>

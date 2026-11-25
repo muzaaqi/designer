@@ -136,6 +136,12 @@ describe('Task 3: Navbar, BrandLogo & SectionHead', () => {
     expect(LANDING_NAV_ITEMS.every((item) => item.label.trim().length > 0)).toBe(
       true,
     )
+    expect(LANDING_NAV_ITEMS.map((item) => item.label)).toEqual([
+      'Inspirasi Ruang',
+      'Cari Desainer',
+      'Cara Kerja',
+      'Tentang Kami',
+    ])
   })
 
   it('BrandLogo and SectionHead components are exported', () => {

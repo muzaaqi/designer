@@ -22,10 +22,10 @@ export function RoomsSection({ categories }: RoomsSectionProps) {
     <section id="rooms" className="bg-background py-20 lg:py-24">
       <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
         <SectionHead
-          eyebrow="Jelajahi berdasarkan ruang"
-          title="Gaya Populer untuk Setiap Ruangan"
-          description="Temukan referensi yang sesuai dengan karakter dan kebutuhan ruang Anda."
-          actionLabel="Lihat semua kategori"
+          eyebrow="Inspirasi ruang"
+          title="Pilih Kategori Ruanganmu"
+          description="Lihat contoh penataan kamar tidur, kamar mandi, hingga dapur sesuai gaya yang kamu suka."
+          actionLabel="Cari desainer"
           actionHref="#designers"
         />
 
@@ -66,7 +66,7 @@ export function RoomsSection({ categories }: RoomsSectionProps) {
 
                   <a
                     href="#designers"
-                    aria-label={`Lihat ${category.title}`}
+                    aria-label={`Lihat inspirasi ${category.title}`}
                     className={cn(
                       buttonVariants({
                         variant: 'outline-dark',

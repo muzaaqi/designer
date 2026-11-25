@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { HeartIcon, StarIcon } from 'lucide-react'
+import { ShieldCheckIcon } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -22,7 +22,7 @@ export interface TestimonialStory {
 export const TESTIMONIAL_STORIES: ReadonlyArray<TestimonialStory> = [
   {
     quote:
-      'Prosesnya jauh lebih mudah dari yang saya bayangkan. Desainer memahami gaya kami, komunikasinya nyaman, dan hasil akhirnya membuat rumah terasa benar-benar seperti milik kami.',
+      'Awalnya bingung menjelaskan bentuk ruang tamu lewat chat. Setelah kirim ukuran dan foto ruangan, desainernya langsung paham dari hari pertama.',
     clientName: 'Dimas Pratama',
     clientInitials: 'DP',
     clientAvatar:
@@ -31,16 +31,16 @@ export const TESTIMONIAL_STORIES: ReadonlyArray<TestimonialStory> = [
   },
   {
     quote:
-      'Brief ruangan dengan dimensi presisi membantu desainer langsung memahami batas ruang dapur kami sejak hari pertama tanpa miskomunikasi.',
+      'Harga dan lama pengerjaan sudah disepakati di awal sebelum bayar, jadi tidak ada kejutan biaya tambahan di tengah jalan.',
     clientName: 'Nadia Kusuma',
     clientInitials: 'NK',
     clientAvatar:
       'https://images.unsplash.com/photo-1622626426572-c268eb006092?auto=format&fit=crop&w=240&q=82',
-    projectLocation: 'Desain Dapur & Ruang Makan · Bandung',
+    projectLocation: 'Dapur & Ruang Makan · Bandung',
   },
   {
     quote:
-      'Sistem penawaran harga yang jelas dan pembayaran lewat escrow membuat kami merasa aman selama proses revisi hingga berkas kerja siap dieksekusi.',
+      'Pembayaran ditahan dulu sampai gambar kerja selesai membuat kami lebih tenang. Diskusi revisi juga gampang karena semua pesan ngumpul di satu halaman.',
     clientName: 'Arya Wijaya',
     clientInitials: 'AW',
     clientAvatar:
@@ -49,7 +49,7 @@ export const TESTIMONIAL_STORIES: ReadonlyArray<TestimonialStory> = [
   },
   {
     quote:
-      'Setiap versi desain tersimpan rapi di workspace. Memberikan catatan revisi pada v1 hingga final sangat cepat dan transparan.',
+      'Setiap versi desain tersimpan rapi dari v1 sampai final. Kasih catatan revisi untuk bagian yang belum pas jadi jauh lebih cepat.',
     clientName: 'Sinta Larasati',
     clientInitials: 'SL',
     clientAvatar:
@@ -102,11 +102,13 @@ export function TestimonialSection() {
           >
             <CardContent>
               <div className="flex items-center gap-3">
-                <HeartIcon className="size-5 shrink-0" />
+                <ShieldCheckIcon className="size-5 shrink-0" />
                 <div className="flex flex-col">
-                  <b className="font-serif-editorial text-xl font-normal">98%</b>
+                  <b className="font-serif-editorial text-xl font-normal">
+                    DOKU
+                  </b>
                   <small className="text-xs tracking-wider uppercase opacity-80">
-                    rekomendasi
+                    dana aman
                   </small>
                 </div>
               </div>
@@ -116,10 +118,10 @@ export function TestimonialSection() {
 
         <div className="flex flex-col px-4 pt-14 pb-12 sm:px-6 lg:col-span-6 lg:py-16 lg:pr-0 lg:pl-16">
           <p className="mb-2.5 text-xs font-bold tracking-widest text-terracotta uppercase">
-            Cerita dari klien
+            Cerita klien
           </p>
           <h2 className="font-serif-editorial text-3xl leading-tight font-normal tracking-tight text-white sm:text-4xl lg:text-5xl">
-            Ruang Baru, Cerita Baru.
+            Dari Foto Ruang Jadi Desain Siap Pakai.
           </h2>
 
           <Carousel
@@ -137,36 +139,21 @@ export function TestimonialSection() {
                     {story.quote}
                   </blockquote>
 
-                  <div className="mt-7 flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <Avatar>
-                        <AvatarImage
-                          src={story.clientAvatar}
-                          alt={story.clientName}
-                        />
-                        <AvatarFallback>{story.clientInitials}</AvatarFallback>
-                      </Avatar>
-                      <div>
-                        <strong className="block text-xs font-semibold text-white">
-                          {story.clientName}
-                        </strong>
-                        <span className="block text-xs text-white/55">
-                          {story.projectLocation}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div
-                      className="inline-flex items-center gap-1"
-                      aria-label="5 dari 5 bintang"
-                    >
-                      {Array.from({ length: 5 }).map((_, idx) => (
-                        <StarIcon
-                          key={idx}
-                          className="size-3.5 fill-warning text-warning"
-                          aria-hidden="true"
-                        />
-                      ))}
+                  <div className="mt-7 flex items-center gap-3">
+                    <Avatar>
+                      <AvatarImage
+                        src={story.clientAvatar}
+                        alt={story.clientName}
+                      />
+                      <AvatarFallback>{story.clientInitials}</AvatarFallback>
+                    </Avatar>
+                    <div>
+                      <strong className="block text-xs font-semibold text-white">
+                        {story.clientName}
+                      </strong>
+                      <span className="block text-xs text-white/55">
+                        {story.projectLocation}
+                      </span>
                     </div>
                   </div>
                 </CarouselItem>

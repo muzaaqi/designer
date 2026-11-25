@@ -40,10 +40,10 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
     <section id="designers" className="bg-card py-20 lg:py-24">
       <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
         <SectionHead
-          eyebrow="Pilihan desainer"
-          title="Desainer Unggulan"
-          description="Desainer interior independen dengan portofolio terkurasi dan ruang lingkup brief yang terstruktur."
-          actionLabel="Pelajari alur pemesanan"
+          eyebrow="Desainer pilihan"
+          title="Pilih Desainer Sesuai Gayamu"
+          description="Lihat portofolio asli, gaya desain, dan kisaran biaya sebelum kamu mengirim detail ruangan."
+          actionLabel="Lihat cara kerja"
           actionHref="#how"
         />
 
@@ -53,10 +53,10 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
               <EmptyMedia variant="icon">
                 <CompassIcon />
               </EmptyMedia>
-              <EmptyTitle>Belum ada desainer terpublikasi</EmptyTitle>
+              <EmptyTitle>Belum ada desainer di katalog</EmptyTitle>
               <EmptyDescription>
-                Katalog desainer akan segera terisi setelah desainer
-                melengkapi profil dan mengunggah karya portofolio mereka.
+                Profil dan karya portofolio desainer akan tampil di sini setelah
+                mereka selesai melengkapi akun.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
@@ -64,7 +64,7 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
                 href="#how"
                 className={buttonVariants({ variant: 'navy-outline' })}
               >
-                Pelajari cara kerja platform
+                Lihat cara kerja
                 <ArrowRightIcon data-icon="inline-end" />
               </a>
             </EmptyContent>
@@ -113,7 +113,7 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
                         <CardDescription>
                           <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed">
                             {designer.bio ||
-                              'Desainer interior untuk hunian dan ruang kerja modern.'}
+                              'Desainer interior untuk rumah dan ruang kerja.'}
                           </p>
                         </CardDescription>
                       </div>

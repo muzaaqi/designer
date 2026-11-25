@@ -1,4 +1,4 @@
-import { ArrowRightIcon, StarIcon } from 'lucide-react'
+import { ArrowRightIcon } from 'lucide-react'
 import {
   Avatar,
   AvatarFallback,
@@ -36,14 +36,13 @@ export function HeroSection() {
       <div className="relative mx-auto grid w-full max-w-295 grid-cols-1 items-center gap-10 px-4 pt-12 pb-0 sm:px-6 lg:min-h-165 lg:grid-cols-12 lg:gap-16 lg:py-0">
         <div className="relative z-10 pb-6 lg:col-span-6 lg:py-14">
           <h1 className="max-w-162.5 font-serif-editorial text-4xl leading-none font-normal tracking-tight text-white sm:text-5xl lg:text-6xl">
-            Temukan Desainer &amp; Inspirasi{' '}
-            <em className="text-beige">Ruangan Impian</em> Anda
+            Rancang Ruangan Baru bersama{' '}
+            <em className="text-beige">Desainer Pilihan</em>
           </h1>
 
           <p className="mt-5 max-w-135 text-sm leading-relaxed text-white/70 sm:text-base">
-            Mulai dari brief ruangan hingga serah terima hasil akhir. Temukan
-            desainer interior profesional yang tepat untuk mewujudkan hunian
-            impian Anda.
+            Kirim ukuran dan foto ruanganmu, terima penawaran harga yang jelas,
+            lalu bayar aman lewat DOKU sampai desain siap dipakai.
           </p>
 
           <div className="mt-7 flex items-center">
@@ -51,7 +50,7 @@ export function HeroSection() {
               href="#designers"
               className={buttonVariants({ variant: 'beige', size: 'lg' })}
             >
-              Jelajahi Desainer
+              Lihat Daftar Desainer
               <ArrowRightIcon data-icon="inline-end" />
             </a>
           </div>
@@ -67,19 +66,10 @@ export function HeroSection() {
             </AvatarGroup>
 
             <span>
-              <strong className="font-bold text-white">500+</strong> desainer
-              unggulan
-            </span>
-
-            <span className="inline-flex items-center gap-1 text-warning">
-              {Array.from({ length: 5 }).map((_, idx) => (
-                <StarIcon
-                  key={idx}
-                  className="size-3.5 fill-warning text-warning"
-                  aria-hidden="true"
-                />
-              ))}
-              <b className="ml-1 font-bold text-white">4.9</b>
+              <strong className="font-bold text-white">
+                Harga transparan per proyek
+              </strong>
+              {' '}· Dana aman sampai desain kamu setujui
             </span>
           </div>
         </div>
@@ -88,7 +78,7 @@ export function HeroSection() {
           <div className="relative h-full overflow-hidden rounded-tl-arch-sm lg:ml-5 lg:rounded-tl-arch">
             <img
               src={HERO_IMAGE}
-              alt="Interior rumah modern dengan pemandangan terbuka"
+              alt="Ruang keluarga modern dengan pencahayaan alami"
               className="size-full object-cover object-center"
             />
             <div
@@ -96,7 +86,7 @@ export function HeroSection() {
               className="scrim-hero absolute inset-0"
             />
             <span className="absolute right-6 bottom-6 z-10 text-xs tracking-wider text-white/80 uppercase">
-              Featured project · Bandung
+              Proyek pilihan · Bandung
             </span>
           </div>
         </div>

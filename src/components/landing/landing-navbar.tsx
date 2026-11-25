@@ -41,10 +41,10 @@ import {
 
 export const LANDING_NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> =
   [
-    { label: 'Browse by Room', href: '#rooms' },
-    { label: 'Find Designers', href: '#designers' },
-    { label: 'How It Works', href: '#how' },
-    { label: 'About Us', href: '#about' },
+    { label: 'Inspirasi Ruang', href: '#rooms' },
+    { label: 'Cari Desainer', href: '#designers' },
+    { label: 'Cara Kerja', href: '#how' },
+    { label: 'Tentang Kami', href: '#about' },
   ]
 
 export function ThemeToggleIcon() {
@@ -66,7 +66,7 @@ export function AuthErrorBanner({
   return (
     <Alert variant="destructive">
       <AlertCircleIcon />
-      <AlertTitle>Autentikasi tertunda</AlertTitle>
+      <AlertTitle>Belum bisa masuk</AlertTitle>
       <AlertDescription>{message}</AlertDescription>
       <AlertAction>
         <Button
@@ -100,12 +100,12 @@ export function LandingNavbar() {
       if (result.error) {
         setAuthError(
           result.error.message ||
-            'Autentikasi Google belum tersedia atau sedang bermasalah.',
+            'Layanan masuk dengan Google belum tersedia saat ini. Coba lagi sebentar lagi.',
         )
       }
     } catch {
       setAuthError(
-        'Gagal terhubung ke layanan autentikasi Google. Periksa konfigurasi OAuth Anda.',
+        'Koneksi ke layanan masuk Google gagal. Pastikan konfigurasi OAuth sudah aktif.',
       )
     } finally {
       setSigningIn(false)
@@ -149,13 +149,13 @@ export function LandingNavbar() {
                   variant="ghost-dark"
                   size="icon"
                   onClick={toggleTheme}
-                  aria-label="Ubah tema tampilan"
+                  aria-label="Ubah tema"
                 />
               }
             >
               <ThemeToggleIcon />
             </TooltipTrigger>
-            <TooltipContent>Ganti mode terang atau gelap</TooltipContent>
+            <TooltipContent>Ganti tema terang atau gelap</TooltipContent>
           </Tooltip>
 
           {isAuthenticated || isPending ? (
@@ -169,7 +169,7 @@ export function LandingNavbar() {
                   void handleGoogleSignIn()
                 }}
               >
-                Login
+                Masuk
               </Button>
               <Button
                 variant="beige"
@@ -178,7 +178,7 @@ export function LandingNavbar() {
                   void handleGoogleSignIn()
                 }}
               >
-                Join as Designer
+                Daftar Jadi Desainer
               </Button>
             </>
           )}
@@ -189,7 +189,7 @@ export function LandingNavbar() {
             variant="ghost-dark"
             size="icon"
             onClick={toggleTheme}
-            aria-label="Ubah tema tampilan"
+            aria-label="Ubah tema"
           >
             <ThemeToggleIcon />
           </Button>
@@ -202,7 +202,7 @@ export function LandingNavbar() {
                 <Button
                   variant="outline-dark"
                   size="icon"
-                  aria-label="Buka menu navigasi"
+                  aria-label="Buka menu"
                 />
               }
             >
@@ -212,12 +212,13 @@ export function LandingNavbar() {
               <SheetHeader>
                 <SheetTitle>Ruang Desain</SheetTitle>
                 <SheetDescription>
-                  Navigasi cepat marketplace desainer interior terkurasi.
+                  Cari desainer interior dan pantau progres ruanganmu di satu
+                  tempat.
                 </SheetDescription>
               </SheetHeader>
 
               <nav
-                aria-label="Navigasi seluler"
+                aria-label="Menu navigasi"
                 className="flex flex-col gap-1 px-4"
               >
                 {LANDING_NAV_ITEMS.map((item) => (
@@ -252,7 +253,7 @@ export function LandingNavbar() {
                         void handleGoogleSignIn()
                       }}
                     >
-                      Login dengan Google
+                      Masuk dengan Google
                     </Button>
                     <Button
                       variant="default"
@@ -261,7 +262,7 @@ export function LandingNavbar() {
                         void handleGoogleSignIn()
                       }}
                     >
-                      Join as Designer
+                      Daftar Jadi Desainer
                     </Button>
                   </div>
                 </>

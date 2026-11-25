@@ -11,23 +11,23 @@ import { Card } from '@/components/ui/card'
 const WORKFLOW_STEPS = [
   {
     icon: BriefcaseIcon,
-    title: 'Brief Ruangan',
-    text: 'Ceritakan kebutuhan, dimensi ruangan, foto asli, gaya, dan kisaran anggaran ideal Anda.',
+    title: 'Kirim Detail Ruangan',
+    text: 'Isi ukuran panjang, lebar, dan tinggi ruangan, unggah minimal 2 foto asli, lalu pilih gaya yang kamu suka.',
   },
   {
     icon: FileTextIcon,
-    title: 'Estimasi & Penawaran',
-    text: 'Desainer meninjau brief lalu mengajukan harga final, durasi hari kerja, dan kuota revisi.',
+    title: 'Terima Penawaran Harga',
+    text: 'Desainer mengecek foto dan ukuran ruanganmu, lalu mengirim harga final, lama pengerjaan, dan batas revisi.',
   },
   {
     icon: ShieldCheckIcon,
-    title: 'Konsultasi & Escrow',
-    text: 'Pembayaran disimpan aman melalui DOKU Checkout hingga desain akhir Anda disetujui.',
+    title: 'Bayar Aman lewat DOKU',
+    text: 'Kalau penawaran sudah cocok, dana ditahan aman di DOKU dan baru cair ke desainer saat desain kamu setujui.',
   },
   {
     icon: CheckIcon,
-    title: 'Serah Terima & Revisi',
-    text: 'Pantau versi desain (v1, v2, Final), ajukan catatan revisi, dan unduh berkas asli.',
+    title: 'Pantau Revisi & Unduh',
+    text: 'Cek progres dari versi v1, v2, sampai Final, tulis catatan revisi jika perlu, lalu unduh file desain aslinya.',
   },
 ] as const
 
@@ -36,9 +36,9 @@ export function HowItWorksSection() {
     <section id="how" className="bg-surface-warm py-20 lg:py-24">
       <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
         <SectionHead
-          eyebrow="Proses yang transparan"
-          title="Dari Ide Menjadi Ruang Nyata"
-          description="Alur sederhana dan aman, dengan dukungan terstruktur di setiap tahap proyek Anda."
+          eyebrow="Alur kerja"
+          title="Empat Langkah Sampai Desain Jadi"
+          description="Setiap tahap punya harga dan tenggat yang jelas sejak awal, tanpa biaya tersembunyi."
           centered
         />
 

@@ -46,7 +46,7 @@ export const DEFAULT_ROOM_CATEGORIES: RoomCategoryItem[] = [
   {
     slug: 'bedroom',
     title: 'Kamar Tidur',
-    subtitle: '1.240 inspirasi',
+    subtitle: 'Hangat & menenangkan',
     imageUrl:
       'https://images.unsplash.com/photo-1663811397302-8268848ca312?auto=format&fit=crop&w=900&q=84',
     imageAlt: 'Interior kamar tidur modern dengan pencahayaan hangat',
@@ -54,7 +54,7 @@ export const DEFAULT_ROOM_CATEGORIES: RoomCategoryItem[] = [
   {
     slug: 'bathroom',
     title: 'Kamar Mandi',
-    subtitle: '860 inspirasi',
+    subtitle: 'Bersih & lega',
     imageUrl:
       'https://images.unsplash.com/photo-1663811396681-8d1e6caa4da9?auto=format&fit=crop&w=900&q=84',
     imageAlt: 'Interior kamar mandi modern bernuansa batu alam',
@@ -62,10 +62,10 @@ export const DEFAULT_ROOM_CATEGORIES: RoomCategoryItem[] = [
   {
     slug: 'kitchen',
     title: 'Dapur',
-    subtitle: '1.580 inspirasi',
+    subtitle: 'Rapi & fungsional',
     imageUrl:
       'https://images.unsplash.com/photo-1663811396733-4dc430f0115d?auto=format&fit=crop&w=900&q=84',
-    imageAlt: 'Interior dapur modern minimalis dengan pulau meja kayu',
+    imageAlt: 'Interior dapur modern minimalis dengan meja dapur kayu',
   },
 ]
 

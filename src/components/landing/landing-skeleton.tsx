@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export function LandingSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Memuat beranda Ruang Desain">
+    <div aria-busy="true" aria-label="Sedang memuat halaman Ruang Desain">
       <header className="border-b border-white/10 bg-navy-dark">
         <div className="mx-auto flex h-19 w-full max-w-295 items-center justify-between px-4 sm:px-6">
           <Skeleton surface="dark" className="h-8 w-28" />

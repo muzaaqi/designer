@@ -36,10 +36,10 @@ export function LandingErrorBoundary({
       <main className="mx-auto flex w-full max-w-4xl flex-1 items-center px-4 py-16 sm:px-6">
         <Alert variant="destructive">
           <AlertCircleIcon />
-          <AlertTitle>Gagal memuat beranda Ruang Desain</AlertTitle>
+          <AlertTitle>Halaman beranda belum bisa dimuat</AlertTitle>
           <AlertDescription>
-            Terjadi kendala sementara saat mengambil daftar desainer unggulan
-            dan inspirasi ruang. Silakan coba muat ulang halaman.
+            Ada gangguan sementara saat mengambil daftar desainer dan inspirasi
+            ruang. Coba muat ulang sebentar lagi.
           </AlertDescription>
           <AlertAction>
             <Button variant="outline" size="sm" onClick={handleRetry}>

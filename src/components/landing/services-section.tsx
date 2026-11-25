@@ -6,19 +6,19 @@ export const LANDING_DELIVERABLES = [
     icon: BoxIcon,
     title: 'Visual 2D/3D',
     description:
-      'Lihat tata letak 2D dan render 3D ruangan secara realistis sebelum pengerjaan fisik dimulai.',
+      'Lihat tata letak denah 2D dan gambaran 3D ruangan sebelum pengerjaan fisik dimulai.',
   },
   {
     icon: LayersIcon,
     title: 'Gambar Kerja Teknis',
     description:
-      'Dokumen dimensi detail siap pakai agar eksekusi tukang atau kontraktor lebih terukur dan presisi.',
+      'Ukuran dan detail teknis yang jelas supaya tukang atau kontraktor tinggal mengikuti gambar.',
   },
   {
     icon: RefreshCwIcon,
     title: 'Revisi Terstruktur',
     description:
-      'Pantau setiap versi pengiriman (v1, v2, hingga Final) dengan catatan revisi terpusat di workspace.',
+      'Setiap versi desain (v1, v2, sampai Final) tersimpan rapi lengkap dengan catatan revisimu.',
   },
 ] as const
 
@@ -28,14 +28,14 @@ export function ServicesSection() {
       <div className="mx-auto w-full max-w-295 px-4 sm:px-6">
         <div className="mb-12 grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-10">
           <p className="text-xs font-bold tracking-widest text-terracotta uppercase lg:col-span-2">
-            Layanan unggulan
+            Hasil desain
           </p>
           <h2 className="font-serif-editorial text-3xl leading-tight font-normal tracking-tight text-foreground sm:text-4xl lg:col-span-6 lg:text-5xl">
-            Semua yang Anda Butuhkan, dalam Satu Platform.
+            Semua Kebutuhan Proyek dalam Satu Halaman.
           </h2>
           <p className="text-xs leading-relaxed text-muted-foreground lg:col-span-4 lg:mt-2">
-            Dari konsep awal hingga berkas gambar teknis terverifikasi, setiap
-            detail dikerjakan bersama desainer independen pilihan.
+            Dari gambaran awal sampai file siap pakai untuk tukang, semuanya
+            rapi tersimpan di halaman pesananmu.
           </p>
         </div>
 
@@ -70,7 +70,7 @@ export function ServicesSection() {
                   href="#designers"
                   className="inline-flex items-center gap-2 text-xs font-bold text-foreground transition-opacity hover:opacity-75"
                 >
-                  Pelajari layanan
+                  Lihat daftar desainer
                   <ArrowRightIcon className="size-4" />
                 </a>
               </article>

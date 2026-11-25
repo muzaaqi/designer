@@ -19,21 +19,22 @@ export const Route = createFileRoute('/')({
   head: () => ({
     meta: [
       {
-        title: 'Ruang Desain — Marketplace Desainer Interior Terkurasi',
+        title: 'Ruang Desain — Jasa Desain Interior Online dari Desainer Pilihan',
       },
       {
         name: 'description',
         content:
-          'Temukan desainer interior independen untuk hunian dan ruang kerja Anda dengan brief ruangan presisi, penawaran transparan, pembayaran escrow, dan workspace revisi terstruktur.',
+          'Cari desainer interior sesuai gaya ruanganmu. Kirim ukuran dan foto ruang, dapatkan penawaran harga yang jelas, bayar aman lewat DOKU, dan pantau revisi sampai desain siap pakai.',
       },
       {
         property: 'og:title',
-        content: 'Ruang Desain — Marketplace Desainer Interior Terkurasi',
+        content:
+          'Ruang Desain — Jasa Desain Interior Online dari Desainer Pilihan',
       },
       {
         property: 'og:description',
         content:
-          'Marketplace dua sisi untuk proyek desain interior: brief ruangan terstruktur, penawaran kustom desainer, escrow aman, dan manajemen versi desain.',
+          'Platform desain interior dari ukuran ruang hingga file jadi: penawaran harga transparan, pembayaran aman lewat DOKU, dan revisi rapi per versi.',
       },
     ],
   }),

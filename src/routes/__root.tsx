@@ -29,7 +29,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         content: 'width=device-width, initial-scale=1',
       },
       {
-        title: 'Ruang Desain — Marketplace Desainer Interior Terkurasi',
+        title: 'Ruang Desain — Jasa Desain Interior Online dari Desainer Pilihan',
       },
     ],
     links: [

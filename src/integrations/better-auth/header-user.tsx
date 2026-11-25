@@ -69,7 +69,7 @@ export default function BetterAuthHeader() {
         <DropdownMenuGroup>
           <DropdownMenuItem render={<a href="#designers" />}>
             <UserIcon />
-            Jelajahi Desainer
+            Cari Desainer
           </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
