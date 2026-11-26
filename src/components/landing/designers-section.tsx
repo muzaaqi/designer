@@ -53,7 +53,7 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
               <EmptyMedia variant="icon">
                 <CompassIcon />
               </EmptyMedia>
-              <EmptyTitle>Belum ada desainer di katalog</EmptyTitle>
+              <EmptyTitle>Belum ada profil desainer</EmptyTitle>
               <EmptyDescription>
                 Profil dan hasil karya desainer akan tampil di sini setelah
                 mereka selesai melengkapi akun.

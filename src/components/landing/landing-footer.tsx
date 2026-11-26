@@ -26,7 +26,7 @@ export function LandingFooter() {
                   render={
                     <a
                       href="#top"
-                      aria-label="Katalog Ruang Desain"
+                      aria-label="Beranda Ruang Desain"
                       className={cn(
                         buttonVariants({
                           variant: 'outline-dark',

@@ -10,7 +10,7 @@ Generic freelance marketplaces do not fit interior design work. Clients struggle
 
 ### 1.2 Solution
 
-A vertical two-sided marketplace connecting clients with freelance interior designers. It offers a dual-mode **Explore catalog** (designers and room inspirations with search & saved favorites), a unified **Designer Profile** (bio, past portfolio works section, and verified reviews), a structured **Spatial Brief Builder**, an offer-based pricing flow where each designer quotes their own price and duration, DOKU escrow payments held until client approval, a unified **Orders hub** (`/orders`), completed-order **reviews & ratings**, and an **Order Detail Workspace** (`/orders/$orderId`) combining versioned deliveries, revision requests, and an integrated **Chat button/panel (real-time WebSocket + R2 file attachments)**.
+A vertical two-sided marketplace connecting clients with freelance interior designers. It offers a dual-mode **Explore / Cari** discovery view (designers and room inspirations with search & saved favorites), a unified **Designer Profile** (bio, past portfolio works section, and verified reviews), a structured **Spatial Brief Builder**, an offer-based pricing flow where each designer quotes their own price and duration, DOKU escrow payments held until client approval, a unified **Orders hub** (`/orders`), completed-order **reviews & ratings**, and an **Order Detail Workspace** (`/orders/$orderId`) combining versioned deliveries, revision requests, and an integrated **Chat button/panel (real-time WebSocket + R2 file attachments)**.
 
 ### 1.3 Course context
 
@@ -28,14 +28,14 @@ This is a frontend design course project. The goal is a polished, working interf
 | In scope | Out of scope |
 | :-- | :-- |
 | Google sign-in with role selection (client or designer) | Disputes, refunds, admin panel |
-| Dual-mode Explore (`/catalog`: Designers & Room Inspirations from portfolio works) with search & filters | Auto-release of funds, withdrawals, platform commission |
+| Dual-mode Explore / Cari (`/explore`: Designers & Room Inspirations from portfolio works) with search & filters | Auto-release of funds, withdrawals, platform commission |
 | Unified Designer Profile (`/designers/$designerId` & `/profile`): bio, city/location, online status, starting price, past portfolio works section & verified reviews | Designer identity verification (KYC) |
 | Client Saved Inspirations (`/favorites`) attached directly into Spatial Brief Builder | External notifications (email, WhatsApp, push) |
 | Spatial Brief Builder (`/apply/$designerId`) and Brief Card | Material estimate calculator, in-browser 3D modeler |
 | Designer offer (price, duration, deliverables); client accepts or rejects before payment | Contractor or construction management |
 | Doku Checkout (sandbox) and append-only ledger | Standalone `/chat` route or global inbox outside orders |
 | Unified Orders hub (`/orders`) and per-order Detail & Chat Workspace (`/orders/$orderId`: versions, revisions, approval, reviews & integrated WebSocket chat with R2 file attachments) | Standalone admin-curated `RoomModels` entity separate from designer profiles |
-| Smartphone `BottomNavigation` on top-level app pages (`/catalog`, `/orders`, `/favorites`, `/profile`) | Smartphone bottom navigation or hamburger drawer on landing page (`/`) |
+| Smartphone `BottomNavigation` on top-level app pages (`Beranda`, `Cari`, `Pesanan`, `Favorit`, `Profil` by role) | Smartphone bottom navigation or hamburger drawer on landing page (`/`) |
 
 ## 4. Screens and functional requirements
 
@@ -44,14 +44,14 @@ This is a frontend design course project. The goal is a polished, working interf
 - **FR-01:** Sign in with Google through Better Auth.
 - **FR-02:** On first sign-in the user must choose a role: *Client* or *Designer*. The role is validated on the server and limited to these two values.
 
-### 4.2 Explore & Designer catalog (`/catalog`)
+### 4.2 Explore / Cari desainer & inspirasi (`/explore`)
 
-- **FR-03:** Dual-mode Explore page (`/catalog`) switching between **Designers** (default) and **Room Inspirations** (sourced from works published inside designer profiles), paired with a search bar (designer name, style, city/location) and filters: room type, design style, starting price range, minimum rating, city/location, and designer online status.
+- **FR-03:** Dual-mode **Explore / Cari** page (`/explore`, labeled `Cari` in client navigation with `SearchIcon`) switching between **Designers** (default) and **Room Inspirations** (sourced from works published inside designer profiles), paired with a search bar (designer name, style, city/location) and filters: room type, design style, starting price range, minimum rating, city/location, and designer online status.
 - **FR-04:** Designer cards display avatar, name, city/location, online/offline indicator, bio/specialty, average rating & review count (from completed orders), preview of completed works, style/room tags, and optional "starting from" price. Inspiration cards include a **Save / Favorite** action and link to the designer's profile. Every list provides loading skeletons and empty states.
 
 ### 4.3 Designer profile (`/designers/$designerId` & `/profile`)
 
-- **FR-05:** Presented under **Profil** (not split into a separate "Portofolio" page/tab). Contains: bio, city/location, online/offline status, optional "starting from" price, **Section: Past Works / Portfolio** (categorized by room type with optional completion year — managed directly inside `/profile` for designers), and **Section: Verified Client Reviews** & average rating summary.
+- **FR-05:** Presented under **Profil** (not split into a separate "Portofolio" page/tab). Contains: bio, city/location, online/offline status, optional "starting from" price (used for `/explore` filtering), **Section: Past Works / Portfolio** (categorized by room type with optional completion year — managed directly inside `/profile` for designers), and **Section: Verified Client Reviews** & average rating summary.
 - **FR-06:** "Apply" CTA opening the Spatial Brief Builder (`/apply/$designerId`), plus **Favorite** bookmarking on each showcased work so clients can save inspirations to reuse later in briefs.
 
 ### 4.4 Application form (Spatial Brief Builder)
@@ -91,12 +91,15 @@ This is a frontend design course project. The goal is a polished, working interf
 
 ### 4.9 Client favorites (`/favorites`) & Unified Profile (`/profile`)
 
-- **FR-23:** **Client `/favorites`:** lists saved inspiration works bookmarked from `/catalog` or `/designers/$designerId` so clients can revisit or attach them directly inside the Spatial Brief Builder (`FR-07`).
-- **FR-24:** **Unified `/profile`:** For **Designers**, serves as the single **Profil** management screen containing bio, city/location, availability/online status, specialty styles/room types, optional "starting from" price, **Section: Past Works / Portfolio** (add, remove, categorize, completion year, set cover), **Section: Client Reviews**, theme preference, and sign-out. For **Clients**, displays account identity, theme preference, quick access to `/favorites`, and sign-out.
+- **FR-23:** **Client `/favorites`:** lists saved inspiration works bookmarked from `/explore` or `/designers/$designerId` so clients can revisit or attach them directly inside the Spatial Brief Builder (`FR-07`).
+- **FR-24:** **Unified `/profile`:** For **Designers**, serves as the single **Profil** management screen containing bio, city/location, availability/online status, specialty styles/room types, optional "starting from" price, **Section: Past Works / Portfolio** (add, remove, categorize, completion year, set cover), **Section: Client Reviews**, theme preference, and sign-out (plus a secondary preview link to view public profile). For **Clients**, displays account identity, theme preference, quick access to `/favorites`, and sign-out.
 
 ### 4.10 Responsive & mobile app navigation
 
-- **FR-25:** On landing (`/`), smartphone omits both hamburger drawers and bottom navigation; tablet (`md`) and up use the default top navigation bar. Once inside the application, smartphone (`< md`) renders `BottomNavigation` exclusively on top-level screens with strict **1-word labels** (Client: `Katalog`, `Pesanan`, `Favorit`, `Profil`; Designer: `Katalog`, `Pesanan`, `Profil`), while focus/detail routes (`/onboarding`, `/designers/$designerId`, `/apply/$designerId`, `/orders/$orderId`, `/orders/$orderId/payment`) omit the bottom bar.
+- **FR-25:** On landing (`/`), smartphone omits both hamburger drawers and bottom navigation; tablet (`md`) and up use the default top navigation bar. Once inside the application, tablet (`md`) and desktop render the same top navigation links for the user's role, while smartphone (`< md`) renders `BottomNavigation` exclusively on top-level screens with strict **1-word labels** and relevant Lucide icons (no sparkles):
+  - **Client:** `Beranda` (`/` · `HomeIcon`), `Cari` (`/explore` · `SearchIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Favorit` (`/favorites` · `HeartIcon`), `Profil` (`/profile` · `UserIcon`)
+  - **Designer:** `Beranda` (`/` · `HomeIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Profil` (`/profile` · `UserIcon`) — no `Cari`/catalog tab in Designer navigation.
+  - Focus/detail routes (`/onboarding`, `/designers/$designerId`, `/apply/$designerId`, `/orders/$orderId`, `/orders/$orderId/payment`) omit the bottom bar.
 
 ## 5. Order lifecycle
 
@@ -178,7 +181,7 @@ These defaults were applied where the decision was missing or needs confirmation
 
 | Topic | Default used | Why it needs a look |
 | :-- | :-- | :-- |
-| Pricing | Designer quotes a custom final price per order in an offer (Option B: pure offer-based; fixed tiers & auto per-m² estimation removed) | Brief Builder shows no calculated estimate before submit; catalog uses optional "starting from" price only |
+| Pricing | Designer quotes a custom final price per order in an offer (Option B: pure offer-based; fixed tiers & auto per-m² estimation removed) | Brief Builder shows no calculated estimate before submit; `/explore` uses optional "starting from" price only |
 | Post-payment scope changes | Locked after payment; major changes require a new order | Prevents mid-project offer price edits after funds enter escrow |
 | Revisions | No platform quota; designer may set a maximum in the offer | Without a maximum, revisions can loop; the client can always approve |
 | Brief Builder | 3 steps | Step count was not chosen |
@@ -194,7 +197,7 @@ These defaults were applied where the decision was missing or needs confirmation
 
 ## 12. Delivery order
 
-1. Foundation: auth, role onboarding (`/onboarding`), schema, dual-mode Explore (`/catalog`), unified Designer Profile (`/designers/$designerId` & `/profile` with past portfolio works section), and Client Favorites (`/favorites`).
+1. Foundation: auth, role onboarding (`/onboarding`), schema, dual-mode Explore / Cari (`/explore`), unified Designer Profile (`/designers/$designerId` & `/profile` with past portfolio works section), and Client Favorites (`/favorites`).
 2. Order intake & unified workspace: Spatial Brief Builder (`/apply/$designerId`), `/orders` hub, per-order `/orders/$orderId` detail page with integrated **Chat** (WebSocket + R2 files, online status, read receipts) and designer offers.
 3. Payments: Doku checkout (`/orders/$orderId/payment`), notification handling, ledger.
 4. Deliverables & reputation: versioned uploads (`v1`, `v2`, `Final`), revisions, approval, completed-order reviews & ratings inside `/orders/$orderId` and `/profile`.

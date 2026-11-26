@@ -114,7 +114,7 @@ Body / UI / Metrics / Dimensions  -> Inter Variable (font-sans)
 To prevent flat monotony without gradients, public landing sections alternate surfaces cleanly:
 1. **Navbar & Hero:** `bg-navy-dark text-white` (with arched right visual `rounded-tl-[75px] md:rounded-tl-[140px]`)
 2. **Room Categories:** `bg-background` (`#f7f6f2` Warm Alabaster)
-3. **Designer Catalog Spotlight:** `bg-card` (`#ffffff` Pure White)
+3. **Designer Discovery Spotlight:** `bg-card` (`#ffffff` Pure White)
 4. **How It Works (4-Step Flow):** `bg-surface-warm` (`#eeeae2` Warm Putty) with white step matrix
 5. **Client Story / Editorial Band:** `bg-navy text-white` (`#202b3c`)
 6. **Deliverables / Services Grid:** `bg-background` (`#f7f6f2`)
@@ -127,7 +127,7 @@ To prevent flat monotony without gradients, public landing sections alternate su
 1. **Wide Gallery Canvas (`max-w-7xl` / `1180px`):**  
    Reserved for visual-led discovery and showcase routes:
    - Landing Page (`src/routes/index.tsx`)
-   - Explore / Catalog (`/catalog` — Designers & Room Inspirations dual-mode tabs, search, and filters)
+   - Explore / Cari (`/explore` — Designers & Room Inspirations dual-mode tabs, search, and filters)
    - Public Designer Profile (`/designers/$designerId` — bio, past works/portfolio section, and client reviews)
    - Saved Inspirations (`/favorites`)
    ```tsx
@@ -148,8 +148,8 @@ To prevent flat monotony without gradients, public landing sections alternate su
 3. **Responsive Navigation & Smartphone Bottom Navigation Standard:**
    - **Landing Page (`/`):** Never uses smartphone bottom navigation or a mobile hamburger drawer; tablet and desktop (`md:`+) display default top navigation links, while smartphone shows a clean top bar (brand mark, theme toggle, and `Masuk` / `Daftar`).
    - **Application Top-Level Routes (`< md` only):** Uses [`src/components/ui/bottom-navigation.tsx`](src/components/ui/bottom-navigation.tsx) exclusively on top-level app pages with strictly **1-word labels** and relevant Lucide icons (never sparkles):
-     - **Client:** `Katalog` (`/catalog`), `Pesanan` (`/orders`), `Favorit` (`/favorites`), `Profil` (`/profile`)
-     - **Designer:** `Katalog` (`/catalog`), `Pesanan` (`/orders`), `Profil` (`/profile`) — portfolio works and reviews live inside `Profil`.
+     - **Client:** `Beranda` (`/` · `HomeIcon`), `Cari` (`/explore` · `SearchIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Favorit` (`/favorites` · `HeartIcon`), `Profil` (`/profile` · `UserIcon`)
+     - **Designer:** `Beranda` (`/` · `HomeIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Profil` (`/profile` · `UserIcon`) — no `Cari`/catalog tab on Designer navigation; portfolio works and reviews live inside `Profil`.
    - **Focus / Detail Routes:** Omit bottom navigation on `/onboarding`, `/designers/$designerId`, `/apply/$designerId`, `/orders/$orderId`, and `/orders/$orderId/payment` so forms and the integrated order chat composer have full vertical viewport room.
 
 ---
@@ -160,10 +160,10 @@ To prevent flat monotony without gradients, public landing sections alternate su
 Components use `@base-ui/react`:
 ```tsx
 // BENAR:
-<Button render={<Link to="/catalog" />}>Jelajahi Desainer</Button>
+<Button render={<Link to="/explore" />}>Cari Desainer</Button>
 
 // SALAH:
-<Button asChild><Link to="/catalog">Jelajahi Desainer</Link></Button>
+<Button asChild><Link to="/explore">Cari Desainer</Link></Button>
 ```
 
 ### Rule 2 — Modify at Source, Never Inline Override

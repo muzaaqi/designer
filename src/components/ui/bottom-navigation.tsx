@@ -86,7 +86,7 @@ export const BottomNavigationItem = (
         "relative",
         "min-w-0",
         "flex flex-1 flex-col items-center justify-center gap-0.5",
-        "p-2",
+        "px-1 py-2",
         "text-muted-foreground",
         "cursor-pointer",
         "transition-colors",

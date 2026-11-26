@@ -33,10 +33,10 @@ This project uses the modern Base UI variant of shadcn (`base-vega`).
 - **ALWAYS use the `render` prop** for polymorphism:
   ```tsx
   // BENAR:
-  <Button render={<Link to="/catalog" />}>Lihat Katalog</Button>
+  <Button render={<Link to="/explore" />}>Cari Desainer</Button>
 
   // SALAH (akan melempar runtime error):
-  <Button asChild><Link to="/catalog">Lihat Katalog</Link></Button>
+  <Button asChild><Link to="/explore">Cari Desainer</Link></Button>
   ```
 
 ### Rule 2 — Zero Direct DB Access on Client & Server Functions Isolation
@@ -45,11 +45,11 @@ This project uses the modern Base UI variant of shadcn (`base-vega`).
 - Separate pure business logic from the transport handler to ensure easy unit testing:
   ```ts
   // Pure logic
-  export async function getDesignerCatalogLogic(filters: CatalogFilters) { ... }
+  export async function getExploreDesignersLogic(filters: ExploreFilters) { ... }
   // Server function wrapper
-  export const getDesignerCatalog = createServerFn({ method: 'GET' })
+  export const getExploreDesigners = createServerFn({ method: 'GET' })
     .validator((d: unknown) => filterSchema.parse(d))
-    .handler(async ({ data }) => getDesignerCatalogLogic(data))
+    .handler(async ({ data }) => getExploreDesignersLogic(data))
   ```
 
 ### Rule 3 — Modular Drizzle Schema (`src/server/db/schema/`)
@@ -96,9 +96,9 @@ Never put all database definitions into a single `schema.ts`. Schemas are partit
   - `pendingComponent`: Base UI Skeletons matching the page layout.
   - `errorComponent`: Resilient error UI with human-centered copy and a "Coba Lagi" action.
 - **Container Geometry Standard:**
-  - Catalog, Public Designer Profile & Favorites (`/catalog`, `/designers/$designerId`, `/favorites`) & Landing: `max-w-7xl`
+  - Explore, Public Designer Profile & Favorites (`/explore`, `/designers/$designerId`, `/favorites`) & Landing: `max-w-7xl`
   - Operational & Workspaces (`/onboarding`, `/apply/$designerId`, `/orders`, `/orders/$orderId`, `/profile`): `mx-auto w-full max-w-4xl px-4 py-8`
-- **Smartphone App Navigation:** Do not mount `BottomNavigation` or hamburger sheets on `/` or focus/workspace routes (`/onboarding`, `/apply/$designerId`, `/orders/$orderId`); use `src/components/ui/bottom-navigation.tsx` only on top-level app screens (`/catalog`, `/orders`, `/favorites`, `/profile`) with 1-word labels.
+- **Smartphone App Navigation:** Do not mount `BottomNavigation` or hamburger sheets on `/` or focus/workspace routes (`/onboarding`, `/apply/$designerId`, `/orders/$orderId`); use `src/components/ui/bottom-navigation.tsx` only on top-level app screens (`/explore`, `/orders`, `/favorites`, `/profile`) with strict 1-word labels (`Beranda`, `Cari`, `Pesanan`, `Favorit`, `Profil` for Client; `Beranda`, `Pesanan`, `Profil` for Designer — never show `Cari` in Designer navigation).
 
 ### Rule 9 — Universal Zero Emoji Policy & Strict Lucide Icons
 - Emojis are strictly forbidden in UI components, buttons, badges, status indicators, and documentation.
@@ -122,7 +122,7 @@ src/
 ├── components/
 │   ├── ui/                    # shadcn Base UI primitives (button, card, input, etc.)
 │   ├── brief/                 # Spatial Brief Builder form & Brief Card
-│   ├── catalog/               # Dual-mode Explore (/catalog: designers & room inspirations), search & filters
+│   ├── explore/               # Dual-mode Explore (/explore: designers & room inspirations), search & filters
 │   ├── order/                 # Unified /orders hub & /orders/$orderId detail workspace (brief, offer, deliveries, reviews)
 │   ├── chat/                  # Order-scoped WebSocket chat panel inside /orders/$orderId (no standalone /chat route)
 │   ├── favorites/             # Client saved inspirations (/favorites)
