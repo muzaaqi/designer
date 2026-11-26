@@ -23,6 +23,10 @@ import {
   LANDING_NAV_ITEMS,
   ThemeToggleIcon,
 } from '@/components/landing/landing-navbar'
+import {
+  LandingBottomNav,
+  MOBILE_BOTTOM_NAV_ITEMS,
+} from '@/components/landing/landing-bottom-nav'
 import { BrandLogo } from '@/components/landing/brand-logo'
 import { SectionHead } from '@/components/landing/section-head'
 import { LANDING_DELIVERABLES } from '@/components/landing/services-section'
@@ -222,7 +226,7 @@ describe('Final Review Fixes (Critical & Important)', () => {
     })
   })
 
-  it('AuthErrorBanner renders destructive alert with dismiss button and mobile sheet placement', () => {
+  it('AuthErrorBanner renders destructive alert with dismiss button inside LandingNavbar without hamburger Sheet', () => {
     const html = renderToStaticMarkup(
       AuthErrorBanner({
         message: 'OAuth belum dikonfigurasi',
@@ -236,9 +240,31 @@ describe('Final Review Fixes (Critical & Important)', () => {
       join(process.cwd(), 'src/components/landing/landing-navbar.tsx'),
       'utf8',
     )
-    const sheetStart = navbarSource.indexOf('<SheetContent')
-    expect(sheetStart).toBeGreaterThan(-1)
-    expect(navbarSource.slice(sheetStart)).toContain('AuthErrorBanner')
+    expect(navbarSource).toContain('AuthErrorBanner')
+    expect(navbarSource).not.toContain('SheetContent')
+    expect(navbarSource).not.toContain('MenuIcon')
+    expect(navbarSource).toContain('md:flex')
+    expect(navbarSource).toContain('md:hidden')
+  })
+
+  it('LandingBottomNav uses strictly 1-word labels and renders mobile bottom navigation cleanly', () => {
+    expect(MOBILE_BOTTOM_NAV_ITEMS.map((item) => item.href)).toEqual([
+      '#rooms',
+      '#designers',
+      '#how',
+      '#about',
+    ])
+    for (const item of MOBILE_BOTTOM_NAV_ITEMS) {
+      expect(item.label.trim().length).toBeGreaterThan(0)
+      expect(item.label.trim()).not.toMatch(/\s/)
+    }
+
+    const bottomNavHtml = renderToStaticMarkup(createElement(LandingBottomNav))
+    expect(bottomNavHtml).toContain('bottom-navigation')
+    expect(bottomNavHtml).toContain('Ruang')
+    expect(bottomNavHtml).toContain('Desainer')
+    expect(bottomNavHtml).toContain('Alur')
+    expect(bottomNavHtml).toContain('Tentang')
   })
 
   it('ThemeProvider initializes deterministically on SSR and ThemeToggleIcon avoids hydration flash', () => {

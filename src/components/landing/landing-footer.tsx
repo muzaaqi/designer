@@ -1,4 +1,4 @@
-import { GlobeIcon, MessageSquareIcon } from 'lucide-react'
+import { GlobeIcon, MailIcon } from 'lucide-react'
 import { BrandLogo } from '@/components/landing/brand-logo'
 import { buttonVariants } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -60,7 +60,7 @@ export function LandingFooter() {
                     />
                   }
                 >
-                  <MessageSquareIcon />
+                  <MailIcon />
                 </TooltipTrigger>
                 <TooltipContent>Kirim email ke tim kami</TooltipContent>
               </Tooltip>

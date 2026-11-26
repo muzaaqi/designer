@@ -1,16 +1,16 @@
 import {
-  BriefcaseIcon,
-  CheckIcon,
   ChevronRightIcon,
   FileTextIcon,
-  ShieldCheckIcon,
+  FolderCheckIcon,
+  MessageSquareIcon,
+  RulerIcon,
 } from 'lucide-react'
 import { SectionHead } from '@/components/landing/section-head'
 import { Card } from '@/components/ui/card'
 
 const WORKFLOW_STEPS = [
   {
-    icon: BriefcaseIcon,
+    icon: RulerIcon,
     title: 'Kirim Detail Ruangan',
     text: 'Isi ukuran panjang, lebar, dan tinggi ruangan, unggah minimal 2 foto asli, lalu pilih gaya yang kamu suka.',
   },
@@ -20,12 +20,12 @@ const WORKFLOW_STEPS = [
     text: 'Desainer mengecek foto dan ukuran ruanganmu, lalu mengirim harga final, lama pengerjaan, dan batas revisi.',
   },
   {
-    icon: ShieldCheckIcon,
+    icon: MessageSquareIcon,
     title: 'Mulai Konsultasi',
     text: 'Setelah penawaran cocok, pembayaran disimpan aman selama proses pengerjaan sampai desain selesai dan kamu setujui.',
   },
   {
-    icon: CheckIcon,
+    icon: FolderCheckIcon,
     title: 'Pantau Revisi & Unduh',
     text: 'Cek progres dari versi v1, v2, sampai Final, tulis catatan revisi jika perlu, lalu unduh file desain aslinya.',
   },

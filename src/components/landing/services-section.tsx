@@ -1,4 +1,9 @@
-import { ArrowRightIcon, BoxIcon, LayersIcon, RefreshCwIcon } from 'lucide-react'
+import {
+  ArrowRightIcon,
+  BoxIcon,
+  PencilRulerIcon,
+  RefreshCwIcon,
+} from 'lucide-react'
 import { Separator } from '@/components/ui/separator'
 
 export const LANDING_DELIVERABLES = [
@@ -9,7 +14,7 @@ export const LANDING_DELIVERABLES = [
       'Lihat tata letak denah 2D dan gambaran 3D ruangan sebelum pengerjaan fisik dimulai.',
   },
   {
-    icon: LayersIcon,
+    icon: PencilRulerIcon,
     title: 'Gambar Kerja Teknis',
     description:
       'Ukuran dan detail teknis yang jelas supaya tukang atau kontraktor tinggal mengikuti gambar.',

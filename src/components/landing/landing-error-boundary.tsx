@@ -1,5 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
 import { AlertCircleIcon, RefreshCwIcon } from 'lucide-react'
+import { LandingBottomNav } from '@/components/landing/landing-bottom-nav'
 import { LandingFooter } from '@/components/landing/landing-footer'
 import { LandingNavbar } from '@/components/landing/landing-navbar'
 import {
@@ -50,6 +51,7 @@ export function LandingErrorBoundary({
         </Alert>
       </main>
       <LandingFooter />
+      <LandingBottomNav />
     </div>
   )
 }

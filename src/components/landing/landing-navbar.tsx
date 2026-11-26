@@ -1,11 +1,5 @@
 import { useState } from 'react'
-import {
-  AlertCircleIcon,
-  MenuIcon,
-  MoonIcon,
-  SunIcon,
-  XIcon,
-} from 'lucide-react'
+import { AlertCircleIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react'
 import { authClient } from '#/lib/auth-client'
 import BetterAuthHeader from '@/integrations/better-auth/header-user'
 import { useTheme } from '@/components/theme-provider'
@@ -23,16 +17,6 @@ import {
   NavigationMenuLink,
   NavigationMenuList,
 } from '@/components/ui/navigation-menu'
-import { Separator } from '@/components/ui/separator'
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet'
 import {
   Tooltip,
   TooltipContent,
@@ -87,7 +71,6 @@ export function LandingNavbar() {
   const { data: session, isPending } = authClient.useSession()
   const [authError, setAuthError] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState(false)
-  const [sheetOpen, setSheetOpen] = useState(false)
 
   const handleGoogleSignIn = async () => {
     setAuthError(null)
@@ -123,10 +106,10 @@ export function LandingNavbar() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-navy-dark text-white">
-      <div className="mx-auto flex h-19 w-full max-w-295 items-center justify-between gap-6 px-4 sm:px-6">
+      <div className="mx-auto flex h-19 w-full max-w-295 items-center justify-between gap-2 px-4 sm:px-6 lg:gap-6">
         <BrandLogo light />
 
-        <NavigationMenu className="hidden lg:flex">
+        <NavigationMenu className="hidden md:flex">
           <NavigationMenuList>
             {LANDING_NAV_ITEMS.map((item) => (
               <NavigationMenuItem key={item.href}>
@@ -141,7 +124,7 @@ export function LandingNavbar() {
           </NavigationMenuList>
         </NavigationMenu>
 
-        <div className="hidden items-center gap-2 lg:flex">
+        <div className="hidden items-center gap-2 md:flex">
           <Tooltip>
             <TooltipTrigger
               render={
@@ -184,95 +167,46 @@ export function LandingNavbar() {
           )}
         </div>
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <div className="flex items-center gap-1.5 md:hidden">
           <Button
             variant="ghost-dark"
-            size="icon"
+            size="icon-sm"
             onClick={toggleTheme}
             aria-label="Ubah tema"
           >
             <ThemeToggleIcon />
           </Button>
 
-          {isAuthenticated && <BetterAuthHeader />}
-
-          <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-            <SheetTrigger
-              render={
-                <Button
-                  variant="outline-dark"
-                  size="icon"
-                  aria-label="Buka menu"
-                />
-              }
-            >
-              <MenuIcon />
-            </SheetTrigger>
-            <SheetContent side="right">
-              <SheetHeader>
-                <SheetTitle>Ruang Desain</SheetTitle>
-                <SheetDescription>
-                  Cari desainer interior dan pantau progres ruanganmu di satu
-                  tempat.
-                </SheetDescription>
-              </SheetHeader>
-
-              <nav
-                aria-label="Menu navigasi"
-                className="flex flex-col gap-1 px-4"
+          {isAuthenticated || isPending ? (
+            <BetterAuthHeader />
+          ) : (
+            <>
+              <Button
+                variant="ghost-dark"
+                size="sm"
+                disabled={signingIn}
+                onClick={() => {
+                  void handleGoogleSignIn()
+                }}
               >
-                {LANDING_NAV_ITEMS.map((item) => (
-                  <SheetClose
-                    key={item.href}
-                    render={
-                      <a
-                        href={item.href}
-                        className="rounded-md px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
-                      />
-                    }
-                  >
-                    {item.label}
-                  </SheetClose>
-                ))}
-              </nav>
-
-              {!isAuthenticated && (
-                <>
-                  <Separator className="my-2" />
-                  <div className="grid grid-cols-1 gap-2 px-4">
-                    {authError && (
-                      <AuthErrorBanner
-                        message={authError}
-                        onDismiss={() => setAuthError(null)}
-                      />
-                    )}
-                    <Button
-                      variant="outline"
-                      disabled={signingIn}
-                      onClick={() => {
-                        void handleGoogleSignIn()
-                      }}
-                    >
-                      Masuk dengan Google
-                    </Button>
-                    <Button
-                      variant="default"
-                      disabled={signingIn}
-                      onClick={() => {
-                        void handleGoogleSignIn()
-                      }}
-                    >
-                      Daftar Jadi Desainer
-                    </Button>
-                  </div>
-                </>
-              )}
-            </SheetContent>
-          </Sheet>
+                Masuk
+              </Button>
+              <Button
+                variant="beige"
+                size="sm"
+                disabled={signingIn}
+                onClick={() => {
+                  void handleGoogleSignIn()
+                }}
+              >
+                Daftar
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
-      {authError && !sheetOpen && (
+      {authError && (
         <div className="mx-auto w-full max-w-295 px-4 pb-3 sm:px-6">
           <AuthErrorBanner
             message={authError}
