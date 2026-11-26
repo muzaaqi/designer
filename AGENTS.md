@@ -13,7 +13,8 @@ It addresses the core frictions of generic freelance platforms through:
 1. **Spatial Brief Builder:** Multi-step structured room capture (dimensions, photos, floor plan, style).
 2. **Offer-Based Pricing:** Desainer quotes custom price, duration, deliverables, and revision quotas after reviewing the Brief Card.
 3. **Escrow & Append-Only Ledger:** Upfront payment held safely via DOKU Checkout sandbox; released to designer upon client approval.
-4. **Order Workspace:** Versioned delivery pipeline (v1, v2, Final), revision loops with mandatory notes, and real-time WebSocket chat with R2 file attachments.
+4. **Unified Orders & Order Workspace:** Clicking any order in `/orders` opens `/orders/$orderId` combining status timeline, Brief Card, offer controls, versioned deliveries (v1, v2, Final), revision loops, completed-order reviews, and an integrated **Chat** button/panel (real-time WebSocket + R2 file attachments — never split into a standalone `/chat` route).
+5. **Unified Designer Profile (`/profile` & `/designers/$designerId`):** Portfolio works are managed and displayed directly as a section inside the designer's **Profil**, not as a separate top-level section.
 
 - **Stack:** TanStack Start (React 19, Vite, Nitro) deployed on **Render (Node.js)**
 - **Database:** PostgreSQL on Neon Serverless (`@neondatabase/serverless`) via Drizzle ORM
@@ -95,8 +96,9 @@ Never put all database definitions into a single `schema.ts`. Schemas are partit
   - `pendingComponent`: Base UI Skeletons matching the page layout.
   - `errorComponent`: Resilient error UI with human-centered copy and a "Coba Lagi" action.
 - **Container Geometry Standard:**
-  - Catalog & Landing: `max-w-7xl`
-  - Operational & Workspaces (Brief form, order workspace, dashboard): `mx-auto w-full max-w-4xl px-4 py-8`
+  - Catalog, Public Designer Profile & Favorites (`/catalog`, `/designers/$designerId`, `/favorites`) & Landing: `max-w-7xl`
+  - Operational & Workspaces (`/onboarding`, `/apply/$designerId`, `/orders`, `/orders/$orderId`, `/profile`): `mx-auto w-full max-w-4xl px-4 py-8`
+- **Smartphone App Navigation:** Do not mount `BottomNavigation` or hamburger sheets on `/` or focus/workspace routes (`/onboarding`, `/apply/$designerId`, `/orders/$orderId`); use `src/components/ui/bottom-navigation.tsx` only on top-level app screens (`/catalog`, `/orders`, `/favorites`, `/profile`) with 1-word labels.
 
 ### Rule 9 — Universal Zero Emoji Policy & Strict Lucide Icons
 - Emojis are strictly forbidden in UI components, buttons, badges, status indicators, and documentation.
@@ -120,10 +122,11 @@ src/
 ├── components/
 │   ├── ui/                    # shadcn Base UI primitives (button, card, input, etc.)
 │   ├── brief/                 # Spatial Brief Builder form & Brief Card
-│   ├── catalog/               # Dual-mode Explore (designers & room inspirations), search & filters
-│   ├── order/                 # Workspace order timeline, deliverable versioning & completed-order reviews
-│   ├── chat/                  # Real-time WebSocket chat, presence, read receipts & R2 file attachments
-│   └── dashboard/             # Client ("Pesanan Saya" + favorites) & designer portfolio/order/review dashboard
+│   ├── catalog/               # Dual-mode Explore (/catalog: designers & room inspirations), search & filters
+│   ├── order/                 # Unified /orders hub & /orders/$orderId detail workspace (brief, offer, deliveries, reviews)
+│   ├── chat/                  # Order-scoped WebSocket chat panel inside /orders/$orderId (no standalone /chat route)
+│   ├── favorites/             # Client saved inspirations (/favorites)
+│   └── profile/               # Unified account & designer Profil (/profile & /designers/$designerId: bio, past works section, reviews)
 ├── lib/
 │   ├── utils.ts               # cn export
 │   ├── auth-client.ts         # Better Auth client for React

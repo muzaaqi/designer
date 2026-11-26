@@ -24,9 +24,9 @@ import {
   ThemeToggleIcon,
 } from '@/components/landing/landing-navbar'
 import {
-  LandingBottomNav,
-  MOBILE_BOTTOM_NAV_ITEMS,
-} from '@/components/landing/landing-bottom-nav'
+  BottomNavigation,
+  BottomNavigationList,
+} from '@/components/ui/bottom-navigation'
 import { BrandLogo } from '@/components/landing/brand-logo'
 import { SectionHead } from '@/components/landing/section-head'
 import { LANDING_DELIVERABLES } from '@/components/landing/services-section'
@@ -226,7 +226,7 @@ describe('Final Review Fixes (Critical & Important)', () => {
     })
   })
 
-  it('AuthErrorBanner renders destructive alert with dismiss button inside LandingNavbar without hamburger Sheet', () => {
+  it('LandingNavbar keeps tablet-and-up links without hamburger Sheet and landing page omits mobile BottomNavigation', () => {
     const html = renderToStaticMarkup(
       AuthErrorBanner({
         message: 'OAuth belum dikonfigurasi',
@@ -245,26 +245,18 @@ describe('Final Review Fixes (Critical & Important)', () => {
     expect(navbarSource).not.toContain('MenuIcon')
     expect(navbarSource).toContain('md:flex')
     expect(navbarSource).toContain('md:hidden')
+
+    const indexSource = readFileSync(
+      join(process.cwd(), 'src/routes/index.tsx'),
+      'utf8',
+    )
+    expect(indexSource).not.toContain('BottomNavigation')
+    expect(indexSource).not.toContain('LandingBottomNav')
   })
 
-  it('LandingBottomNav uses strictly 1-word labels and renders mobile bottom navigation cleanly', () => {
-    expect(MOBILE_BOTTOM_NAV_ITEMS.map((item) => item.href)).toEqual([
-      '#rooms',
-      '#designers',
-      '#how',
-      '#about',
-    ])
-    for (const item of MOBILE_BOTTOM_NAV_ITEMS) {
-      expect(item.label.trim().length).toBeGreaterThan(0)
-      expect(item.label.trim()).not.toMatch(/\s/)
-    }
-
-    const bottomNavHtml = renderToStaticMarkup(createElement(LandingBottomNav))
-    expect(bottomNavHtml).toContain('bottom-navigation')
-    expect(bottomNavHtml).toContain('Ruang')
-    expect(bottomNavHtml).toContain('Desainer')
-    expect(bottomNavHtml).toContain('Alur')
-    expect(bottomNavHtml).toContain('Tentang')
+  it('BottomNavigation primitive exports UI building blocks for top-level app routes', () => {
+    expect(typeof BottomNavigation).toBe('function')
+    expect(typeof BottomNavigationList).toBe('function')
   })
 
   it('ThemeProvider initializes deterministically on SSR and ThemeToggleIcon avoids hydration flash', () => {

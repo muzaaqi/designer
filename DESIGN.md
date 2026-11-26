@@ -125,20 +125,32 @@ To prevent flat monotony without gradients, public landing sections alternate su
 ## 4. Container Geometry Standard
 
 1. **Wide Gallery Canvas (`max-w-7xl` / `1180px`):**  
-   Reserved for Landing page sections (`src/routes/index.tsx`), Explore / Catalog (`/catalog` — Designers & Room Inspirations dual-mode tabs, search, and filters), and saved inspiration galleries:
+   Reserved for visual-led discovery and showcase routes:
+   - Landing Page (`src/routes/index.tsx`)
+   - Explore / Catalog (`/catalog` — Designers & Room Inspirations dual-mode tabs, search, and filters)
+   - Public Designer Profile (`/designers/$designerId` — bio, past works/portfolio section, and client reviews)
+   - Saved Inspirations (`/favorites`)
    ```tsx
    <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">...</div>
    ```
 
 2. **Operational Focused Canvas (`max-w-4xl`):**  
    Strictly required for all form-heavy and workspace routes:
+   - Role Onboarding (`/onboarding`)
    - Spatial Brief Builder (`/apply/$designerId`)
-   - Brief Card & Offer negotiation view
-   - Order Workspace (`/orders/$orderId` — status timeline, versions, revisions, real-time WebSocket chat with R2 file attachments)
-   - Client Dashboard ("Pesanan Saya" & Saved Inspirations) and Designer Dashboard (`/dashboard`)
+   - Orders Hub (`/orders` — unified client & designer order list + ledger balance summary; clicking any order opens `/orders/$orderId`)
+   - Order Detail & Chat Workspace (`/orders/$orderId` — status timeline, brief, offers, versions, revisions, reviews, and an integrated **Chat** button/panel via real-time WebSocket + R2 attachments; never split into a separate `/chat` page)
+   - Unified Profile & Account Management (`/profile` — bio, city, starting price, **Portfolio / Past Works section**, client reviews, and account controls)
    ```tsx
    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 lg:py-12">...</div>
    ```
+
+3. **Responsive Navigation & Smartphone Bottom Navigation Standard:**
+   - **Landing Page (`/`):** Never uses smartphone bottom navigation or a mobile hamburger drawer; tablet and desktop (`md:`+) display default top navigation links, while smartphone shows a clean top bar (brand mark, theme toggle, and `Masuk` / `Daftar`).
+   - **Application Top-Level Routes (`< md` only):** Uses [`src/components/ui/bottom-navigation.tsx`](src/components/ui/bottom-navigation.tsx) exclusively on top-level app pages with strictly **1-word labels** and relevant Lucide icons (never sparkles):
+     - **Client:** `Katalog` (`/catalog`), `Pesanan` (`/orders`), `Favorit` (`/favorites`), `Profil` (`/profile`)
+     - **Designer:** `Katalog` (`/catalog`), `Pesanan` (`/orders`), `Profil` (`/profile`) — portfolio works and reviews live inside `Profil`.
+   - **Focus / Detail Routes:** Omit bottom navigation on `/onboarding`, `/designers/$designerId`, `/apply/$designerId`, `/orders/$orderId`, and `/orders/$orderId/payment` so forms and the integrated order chat composer have full vertical viewport room.
 
 ---
 

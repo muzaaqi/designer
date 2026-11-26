@@ -3,7 +3,6 @@ import { getLandingData } from '@/server/functions/landing'
 import { DesignersSection } from '@/components/landing/designers-section'
 import { HeroSection } from '@/components/landing/hero-section'
 import { HowItWorksSection } from '@/components/landing/how-it-works-section'
-import { LandingBottomNav } from '@/components/landing/landing-bottom-nav'
 import { LandingErrorBoundary } from '@/components/landing/landing-error-boundary'
 import { LandingFooter } from '@/components/landing/landing-footer'
 import { LandingNavbar } from '@/components/landing/landing-navbar'
@@ -56,7 +55,6 @@ function LandingPage() {
         <ServicesSection />
       </main>
       <LandingFooter />
-      <LandingBottomNav />
     </div>
   )
 }

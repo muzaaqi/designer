@@ -42,7 +42,7 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
         <SectionHead
           eyebrow="Desainer pilihan"
           title="Pilih Desainer Sesuai Gayamu"
-          description="Lihat portofolio asli, gaya desain, dan kisaran biaya sebelum kamu mengirim detail ruangan."
+          description="Lihat profil, hasil karya asli, dan kisaran biaya sebelum kamu mengirim detail ruangan."
           actionLabel="Lihat cara kerja"
           actionHref="#how"
         />
@@ -55,7 +55,7 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
               </EmptyMedia>
               <EmptyTitle>Belum ada desainer di katalog</EmptyTitle>
               <EmptyDescription>
-                Profil dan karya portofolio desainer akan tampil di sini setelah
+                Profil dan hasil karya desainer akan tampil di sini setelah
                 mereka selesai melengkapi akun.
               </EmptyDescription>
             </EmptyHeader>
