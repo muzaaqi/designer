@@ -127,9 +127,8 @@ To prevent flat monotony without gradients, public landing sections alternate su
 1. **Wide Gallery Canvas (`max-w-7xl` / `1180px`):**  
    Reserved for visual-led discovery and showcase routes:
    - Landing Page (`src/routes/index.tsx`)
-   - Explore / Cari (`/explore` — Designers & Room Inspirations dual-mode tabs, search, and filters)
+   - Explore / Cari (`/explore` — Designers, Room Inspirations & dedicated Saved **Favorit** tab, plus search & filters)
    - Public Designer Profile (`/designers/$designerId` — bio, past works/portfolio section, and client reviews)
-   - Saved Inspirations (`/favorites`)
    ```tsx
    <div className="mx-auto w-full max-w-[1180px] px-4 sm:px-6">...</div>
    ```
@@ -145,11 +144,12 @@ To prevent flat monotony without gradients, public landing sections alternate su
    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 lg:py-12">...</div>
    ```
 
-3. **Responsive Navigation & Smartphone Bottom Navigation Standard:**
-   - **Landing Page (`/`):** Never uses smartphone bottom navigation or a mobile hamburger drawer; tablet and desktop (`md:`+) display default top navigation links, while smartphone shows a clean top bar (brand mark, theme toggle, and `Masuk` / `Daftar`).
-   - **Application Top-Level Routes (`< md` only):** Uses [`src/components/ui/bottom-navigation.tsx`](src/components/ui/bottom-navigation.tsx) exclusively on top-level app pages with strictly **1-word labels** and relevant Lucide icons (never sparkles):
-     - **Client:** `Beranda` (`/` · `HomeIcon`), `Cari` (`/explore` · `SearchIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Favorit` (`/favorites` · `HeartIcon`), `Profil` (`/profile` · `UserIcon`)
-     - **Designer:** `Beranda` (`/` · `HomeIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Profil` (`/profile` · `UserIcon`) — no `Cari`/catalog tab on Designer navigation; portfolio works and reviews live inside `Profil`.
+3. **Responsive Navigation (Top Navbar & Smartphone Bottom Navigation):**
+   - **Landing Page (`/`):** Never uses smartphone bottom navigation or a mobile hamburger drawer; tablet (`md`) and desktop display concise top navigation links (`Beranda`, `Ruang`, `Desainer`, `Cara Kerja`, `Tentang`), while smartphone shows a clean top bar (brand mark, theme toggle, and `Masuk` / `Daftar`).
+   - **Application Topbar (`md:`+) & Bottom Navigation (`< md`):**
+     Both tablet/desktop top navbar and smartphone [`src/components/ui/bottom-navigation.tsx`](src/components/ui/bottom-navigation.tsx) stay consistent across top-level app pages with strictly **1-word labels** and relevant Lucide icons (never sparkles):
+     - **Client:** `Beranda` (`/` · `HomeIcon`), `Cari` (`/explore` · `SearchIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Profil` (`/profile` · `UserIcon`) — **`Favorit`** lives as dedicated sub-navigation inside `/explore`, not in global navigation.
+     - **Designer:** `Beranda` (`/` · `HomeIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Profil` (`/profile` · `UserIcon`) — no `Cari` or `Favorit` tab in Designer navigation; portfolio works and reviews live inside `Profil`.
    - **Focus / Detail Routes:** Omit bottom navigation on `/onboarding`, `/designers/$designerId`, `/apply/$designerId`, `/orders/$orderId`, and `/orders/$orderId/payment` so forms and the integrated order chat composer have full vertical viewport room.
 
 ---

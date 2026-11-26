@@ -28,14 +28,14 @@ This is a frontend design course project. The goal is a polished, working interf
 | In scope | Out of scope |
 | :-- | :-- |
 | Google sign-in with role selection (client or designer) | Disputes, refunds, admin panel |
-| Dual-mode Explore / Cari (`/explore`: Designers & Room Inspirations from portfolio works) with search & filters | Auto-release of funds, withdrawals, platform commission |
+| Dual-mode Explore / Cari (`/explore`: Designers, Room Inspirations & dedicated **Favorit** sub-navigation) with search & filters | Auto-release of funds, withdrawals, platform commission |
 | Unified Designer Profile (`/designers/$designerId` & `/profile`): bio, city/location, online status, starting price, past portfolio works section & verified reviews | Designer identity verification (KYC) |
-| Client Saved Inspirations (`/favorites`) attached directly into Spatial Brief Builder | External notifications (email, WhatsApp, push) |
+| Saved Inspirations (**Favorit** inside `/explore`) attached directly into Spatial Brief Builder | External notifications (email, WhatsApp, push) |
 | Spatial Brief Builder (`/apply/$designerId`) and Brief Card | Material estimate calculator, in-browser 3D modeler |
 | Designer offer (price, duration, deliverables); client accepts or rejects before payment | Contractor or construction management |
-| Doku Checkout (sandbox) and append-only ledger | Standalone `/chat` route or global inbox outside orders |
+| Doku Checkout (sandbox) and append-only ledger | Standalone `/chat` route or `Favorit` entry in global app navigation |
 | Unified Orders hub (`/orders`) and per-order Detail & Chat Workspace (`/orders/$orderId`: versions, revisions, approval, reviews & integrated WebSocket chat with R2 file attachments) | Standalone admin-curated `RoomModels` entity separate from designer profiles |
-| Smartphone `BottomNavigation` on top-level app pages (`Beranda`, `Cari`, `Pesanan`, `Favorit`, `Profil` by role) | Smartphone bottom navigation or hamburger drawer on landing page (`/`) |
+| Smartphone `BottomNavigation` & matching tablet/desktop topbar on top-level app pages (`Beranda`, `Cari`, `Pesanan`, `Profil` by role) | Smartphone bottom navigation or hamburger drawer on landing page (`/`) |
 
 ## 4. Screens and functional requirements
 
@@ -44,10 +44,10 @@ This is a frontend design course project. The goal is a polished, working interf
 - **FR-01:** Sign in with Google through Better Auth.
 - **FR-02:** On first sign-in the user must choose a role: *Client* or *Designer*. The role is validated on the server and limited to these two values.
 
-### 4.2 Explore / Cari desainer & inspirasi (`/explore`)
+### 4.2 Explore / Cari desainer, inspirasi & favorit (`/explore`)
 
-- **FR-03:** Dual-mode **Explore / Cari** page (`/explore`, labeled `Cari` in client navigation with `SearchIcon`) switching between **Designers** (default) and **Room Inspirations** (sourced from works published inside designer profiles), paired with a search bar (designer name, style, city/location) and filters: room type, design style, starting price range, minimum rating, city/location, and designer online status.
-- **FR-04:** Designer cards display avatar, name, city/location, online/offline indicator, bio/specialty, average rating & review count (from completed orders), preview of completed works, style/room tags, and optional "starting from" price. Inspiration cards include a **Save / Favorite** action and link to the designer's profile. Every list provides loading skeletons and empty states.
+- **FR-03:** Multi-mode **Explore / Cari** page (`/explore`, labeled `Cari` in client navigation with `SearchIcon`) switching between **Desainer** (default), **Inspirasi** (room works from designer profiles), and dedicated **Favorit** sub-navigation (`Client`'s saved inspirations), paired with a search bar (designer name, style, city/location) and filters: room type, design style, starting price range, minimum rating, city/location, and designer online status.
+- **FR-04:** Designer cards display avatar, name, city/location, online/offline indicator, bio/specialty, average rating & review count (from completed orders), preview of completed works, style/room tags, and optional "starting from" price. Inspiration cards include a **Save / Favorite** action and link to the designer's profile; saved items appear directly in `/explore`'s dedicated **Favorit** view. Every list provides loading skeletons and empty states.
 
 ### 4.3 Designer profile (`/designers/$designerId` & `/profile`)
 
@@ -89,16 +89,16 @@ This is a frontend design course project. The goal is a polished, working interf
 - **FR-21:** Serves as the central order list for both roles (no split between "Orders" and "Chat"). Every order card summarizes designer/client name, room category, current status, offered price (once quoted), unread chat badge, and links straight to **`/orders/$orderId`** (where the order's **Chat** button & workspace live).
 - **FR-22:** For **Designers**, `/orders` also displays incoming briefs (ready to review in `/orders/$orderId`), active orders with duration countdowns, and the ledger **Balance summary** (*In escrow* and *Available*; withdrawal excluded). For **Clients**, `/orders` summarizes active, awaiting-payment, pending-offer, and completed orders.
 
-### 4.9 Client favorites (`/favorites`) & Unified Profile (`/profile`)
+### 4.9 Saved favorites (inside `/explore`) & Unified Profile (`/profile`)
 
-- **FR-23:** **Client `/favorites`:** lists saved inspiration works bookmarked from `/explore` or `/designers/$designerId` so clients can revisit or attach them directly inside the Spatial Brief Builder (`FR-07`).
-- **FR-24:** **Unified `/profile`:** For **Designers**, serves as the single **Profil** management screen containing bio, city/location, availability/online status, specialty styles/room types, optional "starting from" price, **Section: Past Works / Portfolio** (add, remove, categorize, completion year, set cover), **Section: Client Reviews**, theme preference, and sign-out (plus a secondary preview link to view public profile). For **Clients**, displays account identity, theme preference, quick access to `/favorites`, and sign-out.
+- **FR-23:** **Saved Favorites (Client):** Accessed via dedicated **Favorit** sub-navigation inside `/explore` (never as a separate global navbar/bottom-bar slot), allowing clients to review bookmarked room inspirations or attach them directly inside the Spatial Brief Builder (`FR-07`).
+- **FR-24:** **Unified `/profile`:** For **Designers**, serves as the single **Profil** management screen containing bio, city/location, availability/online status, specialty styles/room types, optional "starting from" price, **Section: Past Works / Portfolio** (add, remove, categorize, completion year, set cover), **Section: Client Reviews**, theme preference, and sign-out (plus a secondary preview link to view public profile). For **Clients**, displays account identity, theme preference, quick shortcut to `/explore`'s **Favorit** tab, and sign-out.
 
 ### 4.10 Responsive & mobile app navigation
 
-- **FR-25:** On landing (`/`), smartphone omits both hamburger drawers and bottom navigation; tablet (`md`) and up use the default top navigation bar. Once inside the application, tablet (`md`) and desktop render the same top navigation links for the user's role, while smartphone (`< md`) renders `BottomNavigation` exclusively on top-level screens with strict **1-word labels** and relevant Lucide icons (no sparkles):
-  - **Client:** `Beranda` (`/` · `HomeIcon`), `Cari` (`/explore` · `SearchIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Favorit` (`/favorites` · `HeartIcon`), `Profil` (`/profile` · `UserIcon`)
-  - **Designer:** `Beranda` (`/` · `HomeIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Profil` (`/profile` · `UserIcon`) — no `Cari`/catalog tab in Designer navigation.
+- **FR-25:** On landing (`/`), smartphone omits both hamburger drawers and bottom navigation, while tablet (`md`) and desktop show concise top navigation links (`Beranda`, `Ruang`, `Desainer`, `Cara Kerja`, `Tentang`). Inside the application, tablet (`md`) and desktop topbar links match smartphone `BottomNavigation` (`< md`) on top-level screens with strict **1-word labels** and relevant Lucide icons (no sparkles):
+  - **Client:** `Beranda` (`/` · `HomeIcon`), `Cari` (`/explore` · `SearchIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Profil` (`/profile` · `UserIcon`)
+  - **Designer:** `Beranda` (`/` · `HomeIcon`), `Pesanan` (`/orders` · `ClipboardListIcon`), `Profil` (`/profile` · `UserIcon`) — neither `Cari` nor `Favorit` appears in Designer navigation.
   - Focus/detail routes (`/onboarding`, `/designers/$designerId`, `/apply/$designerId`, `/orders/$orderId`, `/orders/$orderId/payment`) omit the bottom bar.
 
 ## 5. Order lifecycle
@@ -197,7 +197,7 @@ These defaults were applied where the decision was missing or needs confirmation
 
 ## 12. Delivery order
 
-1. Foundation: auth, role onboarding (`/onboarding`), schema, dual-mode Explore / Cari (`/explore`), unified Designer Profile (`/designers/$designerId` & `/profile` with past portfolio works section), and Client Favorites (`/favorites`).
+1. Foundation: auth, role onboarding (`/onboarding`), schema, `/explore` (`Desainer`, `Inspirasi` & dedicated `Favorit` sub-nav), and unified Designer Profile (`/designers/$designerId` & `/profile` with past portfolio works section).
 2. Order intake & unified workspace: Spatial Brief Builder (`/apply/$designerId`), `/orders` hub, per-order `/orders/$orderId` detail page with integrated **Chat** (WebSocket + R2 files, online status, read receipts) and designer offers.
 3. Payments: Doku checkout (`/orders/$orderId/payment`), notification handling, ledger.
 4. Deliverables & reputation: versioned uploads (`v1`, `v2`, `Final`), revisions, approval, completed-order reviews & ratings inside `/orders/$orderId` and `/profile`.

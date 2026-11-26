@@ -1,4 +1,4 @@
-import { LogOutIcon, UserIcon } from 'lucide-react'
+import { HomeIcon, LogOutIcon, SearchIcon } from 'lucide-react'
 import { authClient } from '#/lib/auth-client'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -67,8 +67,12 @@ export default function BetterAuthHeader() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
+          <DropdownMenuItem render={<a href="#top" />}>
+            <HomeIcon />
+            Beranda
+          </DropdownMenuItem>
           <DropdownMenuItem render={<a href="#designers" />}>
-            <UserIcon />
+            <SearchIcon />
             Cari Desainer
           </DropdownMenuItem>
           <DropdownMenuItem

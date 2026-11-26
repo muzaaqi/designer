@@ -25,10 +25,11 @@ import {
 
 export const LANDING_NAV_ITEMS: ReadonlyArray<{ label: string; href: string }> =
   [
-    { label: 'Inspirasi Ruang', href: '#rooms' },
-    { label: 'Cari Desainer', href: '#designers' },
+    { label: 'Beranda', href: '#top' },
+    { label: 'Ruang', href: '#rooms' },
+    { label: 'Desainer', href: '#designers' },
     { label: 'Cara Kerja', href: '#how' },
-    { label: 'Tentang Kami', href: '#about' },
+    { label: 'Tentang', href: '#about' },
   ]
 
 export function ThemeToggleIcon() {

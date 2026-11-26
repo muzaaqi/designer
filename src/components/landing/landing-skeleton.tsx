@@ -8,10 +8,11 @@ export function LandingSkeleton() {
         <div className="mx-auto flex h-19 w-full max-w-295 items-center justify-between px-4 sm:px-6">
           <Skeleton surface="dark" className="h-8 w-28" />
           <div className="hidden gap-4 md:flex">
-            <Skeleton surface="dark" className="h-5 w-24" />
-            <Skeleton surface="dark" className="h-5 w-24" />
-            <Skeleton surface="dark" className="h-5 w-24" />
-            <Skeleton surface="dark" className="h-5 w-20" />
+            <Skeleton surface="dark" className="h-5 w-16" />
+            <Skeleton surface="dark" className="h-5 w-14" />
+            <Skeleton surface="dark" className="h-5 w-18" />
+            <Skeleton surface="dark" className="h-5 w-22" />
+            <Skeleton surface="dark" className="h-5 w-16" />
           </div>
           <div className="flex gap-2">
             <Skeleton surface="dark" className="h-9 w-20" />

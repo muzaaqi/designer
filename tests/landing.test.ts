@@ -132,6 +132,7 @@ describe('Task 2: Landing Schemas & Server Data Layer', () => {
 describe('Task 3: Navbar, BrandLogo & SectionHead', () => {
   it('LANDING_NAV_ITEMS exposes expected section anchors and human-centered labels', () => {
     expect(LANDING_NAV_ITEMS.map((item) => item.href)).toEqual([
+      '#top',
       '#rooms',
       '#designers',
       '#how',
@@ -141,10 +142,11 @@ describe('Task 3: Navbar, BrandLogo & SectionHead', () => {
       true,
     )
     expect(LANDING_NAV_ITEMS.map((item) => item.label)).toEqual([
-      'Inspirasi Ruang',
-      'Cari Desainer',
+      'Beranda',
+      'Ruang',
+      'Desainer',
       'Cara Kerja',
-      'Tentang Kami',
+      'Tentang',
     ])
   })
 

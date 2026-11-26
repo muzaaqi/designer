@@ -96,9 +96,11 @@ Never put all database definitions into a single `schema.ts`. Schemas are partit
   - `pendingComponent`: Base UI Skeletons matching the page layout.
   - `errorComponent`: Resilient error UI with human-centered copy and a "Coba Lagi" action.
 - **Container Geometry Standard:**
-  - Explore, Public Designer Profile & Favorites (`/explore`, `/designers/$designerId`, `/favorites`) & Landing: `max-w-7xl`
+  - Explore & Public Designer Profile (`/explore`, `/designers/$designerId`) & Landing: `max-w-7xl`
   - Operational & Workspaces (`/onboarding`, `/apply/$designerId`, `/orders`, `/orders/$orderId`, `/profile`): `mx-auto w-full max-w-4xl px-4 py-8`
-- **Smartphone App Navigation:** Do not mount `BottomNavigation` or hamburger sheets on `/` or focus/workspace routes (`/onboarding`, `/apply/$designerId`, `/orders/$orderId`); use `src/components/ui/bottom-navigation.tsx` only on top-level app screens (`/explore`, `/orders`, `/favorites`, `/profile`) with strict 1-word labels (`Beranda`, `Cari`, `Pesanan`, `Favorit`, `Profil` for Client; `Beranda`, `Pesanan`, `Profil` for Designer — never show `Cari` in Designer navigation).
+- **Responsive App Navigation (Topbar & BottomNavigation):**
+  - Never mount `BottomNavigation` or hamburger sheets on `/` or focus/workspace routes (`/onboarding`, `/apply/$designerId`, `/orders/$orderId`); tablet (`md`) and desktop render the same topbar links cleanly.
+  - On top-level app screens (`/explore`, `/orders`, `/profile`), smartphone (`< md`) renders `src/components/ui/bottom-navigation.tsx` with strict 1-word labels (`Beranda`, `Cari`, `Pesanan`, `Profil` for Client; `Beranda`, `Pesanan`, `Profil` for Designer — never show `Cari` in Designer navigation, and never put `Favorit` in global navigation). Saved favorites (`Favorit`) live inside the `/explore` page as its own dedicated sub-navigation tab.
 
 ### Rule 9 — Universal Zero Emoji Policy & Strict Lucide Icons
 - Emojis are strictly forbidden in UI components, buttons, badges, status indicators, and documentation.
@@ -122,10 +124,9 @@ src/
 ├── components/
 │   ├── ui/                    # shadcn Base UI primitives (button, card, input, etc.)
 │   ├── brief/                 # Spatial Brief Builder form & Brief Card
-│   ├── explore/               # Dual-mode Explore (/explore: designers & room inspirations), search & filters
+│   ├── explore/               # 3-mode Explore (/explore: Desainer, Inspirasi & dedicated Favorit tab), search & filters
 │   ├── order/                 # Unified /orders hub & /orders/$orderId detail workspace (brief, offer, deliveries, reviews)
 │   ├── chat/                  # Order-scoped WebSocket chat panel inside /orders/$orderId (no standalone /chat route)
-│   ├── favorites/             # Client saved inspirations (/favorites)
 │   └── profile/               # Unified account & designer Profil (/profile & /designers/$designerId: bio, past works section, reviews)
 ├── lib/
 │   ├── utils.ts               # cn export

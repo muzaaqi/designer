@@ -72,6 +72,12 @@ export function LandingFooter() {
               Navigasi
             </h3>
             <a
+              href="#top"
+              className="text-xs text-white/55 transition-colors hover:text-white"
+            >
+              Beranda
+            </a>
+            <a
               href="#designers"
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
@@ -88,12 +94,6 @@ export function LandingFooter() {
               className="text-xs text-white/55 transition-colors hover:text-white"
             >
               Hasil Desain
-            </a>
-            <a
-              href="#about"
-              className="text-xs text-white/55 transition-colors hover:text-white"
-            >
-              Tentang Kami
             </a>
           </div>
 
