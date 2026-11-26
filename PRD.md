@@ -65,10 +65,10 @@ This is a frontend design course project. The goal is a polished, working interf
 
 ### 4.5 Offer and negotiation
 
-- **FR-10:** The designer sees incoming applications with the Brief Card and responds within the response window: **Decline** or **Send offer**.
+- **FR-10:** The designer sees incoming applications with the Brief Card and responds within the response window (48 hours): **Decline** (optional reason) or **Send offer**.
 - **FR-11:** An offer contains the final price (whole rupiah, greater than zero), the estimated duration in days, the list of promised deliverables (for example 2D layout, 3D renders, technical drawings), and an optional maximum number of revisions.
-- **FR-12:** The client reviews the offer and can **Accept** or **Decline**. Accepting moves the order to payment. An offer is valid for a limited time.
-- **FR-13:** A chat room opens as soon as the application is sent, so client and designer can ask questions and negotiate. If terms change, the designer sends a new offer, which supersedes the previous one.
+- **FR-12:** The client reviews the offer within its validity window (24 hours) and can **Accept** (moves order to `awaiting_payment`) or **Reject** (moves order to `rejected` and closes the order). If the client wants adjustments before deciding, they negotiate in chat first so the designer can send a new offer that supersedes the previous one.
+- **FR-13:** A chat room opens as soon as the application (`applied`) is sent, serving pre-payment negotiation, post-payment consultation, and revision feedback in one thread. Once paid, the accepted offer's price, duration, and deliverables are **locked**; major scope changes mid-project require a separate new order.
 
 ### 4.6 Order workspace & reviews
 
@@ -99,22 +99,27 @@ This is a frontend design course project. The goal is a polished, working interf
 
 | Status | Trigger | Next |
 | :-- | :-- | :-- |
-| `applied` | Client submits the application (chat opens) | `offered`, `declined`, `expired`, `cancelled` |
-| `offered` | Designer sends an offer (price, duration, deliverables) | `awaiting_payment` (client accepts), `rejected`, `expired`, `cancelled`, or a new `offered` that supersedes it |
-| `awaiting_payment` | Client accepts; Doku checkout created | `consultation`, `payment_expired`, `cancelled` |
-| `consultation` | Verified Doku success notification (funds held) | `in_progress` |
-| `in_progress` | Designer clicks Start work (duration counts from here) | `delivered` |
-| `delivered` | Designer uploads a version | `revision_requested` or `completed` |
-| `revision_requested` | Client submits a revision note | `delivered` |
-| `completed` | Client approves | End. Funds released in ledger |
+| `applied` | Client submits the Brief (chat opens immediately) | `offered`, `declined`, `expired`, `cancelled` |
+| `offered` | Designer sends an offer (price, duration, deliverables, optional max revisions) | `awaiting_payment` (client accepts), `rejected`, `expired`, `cancelled`, or a new `offered` that supersedes it |
+| `awaiting_payment` | Client accepts offer; Doku Checkout created (24h window) | `consultation`, `payment_expired`, `cancelled` |
+| `consultation` | Verified Doku success notification (funds held in escrow; pre-work chat) | `in_progress` |
+| `in_progress` | Designer clicks **Start work** (duration countdown starts here; price & scope locked) | `delivered` |
+| `delivered` | Designer uploads a version (`v1`, `v2`, etc.) | `revision_requested` or `completed` |
+| `revision_requested` | Client submits a mandatory revision note | `delivered` |
+| `completed` | Client clicks **Approve design** | End. Funds released in ledger (`escrow_release`); unlocks final files & review |
+| `declined` | Designer declines incoming Brief (optional reason) | End |
+| `rejected` | Client declines offer without accepting | End |
+| `expired` | Designer does not respond in 48h (`applied`) or client does not respond in 24h (`offered`) | End |
+| `payment_expired` | Doku Checkout invoice expires after 24h without payment | End |
+| `cancelled` | Client cancels before payment (`applied`, `offered`, `awaiting_payment`) | End |
 
-Cancellation is allowed only before payment. After payment there is no refund flow (known limitation, see section 11).
+Funds remain **in escrow** from verified payment (`consultation`) through `in_progress`, `delivered`, and `revision_requested` until `completed`. Cancellation is allowed only before payment. After payment there is no refund or price-editing flow (scope changes require a new order; see section 11).
 
 ## 6. Payments and ledger
 
 - **Doku Checkout (sandbox, hosted page).** The server creates the checkout request, signs it with HMAC-SHA256 using the Doku secret key (WebCrypto / Node crypto), and returns the payment URL to the client. The secret key never reaches the browser.
-- **Notification endpoint** verifies the Doku signature against the **raw request body**, then marks the order paid. It must be idempotent because Doku can redeliver notifications.
-- **Full payment upfront** of the accepted offer price, one invoice per order.
+- **Notification endpoint** verifies the Doku signature against the **raw request body**, then marks the payment paid and transitions the order from `awaiting_payment` to `consultation` (holding funds in escrow). It must be idempotent because Doku can redeliver notifications.
+- **Full payment upfront & price lock.** The client pays the accepted offer's final price in full (one invoice per order). Once paid, the offer price is locked and cannot be edited.
 - **Ledger (append-only).** Balances are never edited directly; they are sums of entries written inside a database transaction.
 
 | Entry type | Escrow | Designer available |
@@ -169,7 +174,8 @@ These defaults were applied where the decision was missing or needs confirmation
 
 | Topic | Default used | Why it needs a look |
 | :-- | :-- | :-- |
-| Pricing | Designer quotes a price per order in an offer; fixed tiers removed | The catalog cannot show exact prices, only an optional "starting from" price |
+| Pricing | Designer quotes a custom final price per order in an offer (Option B: pure offer-based; fixed tiers & auto per-m² estimation removed) | Brief Builder shows no calculated estimate before submit; catalog uses optional "starting from" price only |
+| Post-payment scope changes | Locked after payment; major changes require a new order | Prevents mid-project offer price edits after funds enter escrow |
 | Revisions | No platform quota; designer may set a maximum in the offer | Without a maximum, revisions can loop; the client can always approve |
 | Brief Builder | 3 steps | Step count was not chosen |
 | Chat | Opens when the application is sent | Needed for questions and negotiation before payment |
