@@ -14,7 +14,11 @@ import {
 import { AppNavbar } from '@/components/layout/app-navbar'
 import { OnboardingErrorBoundary } from '@/components/onboarding/onboarding-error-boundary'
 import { OnboardingSkeleton } from '@/components/onboarding/onboarding-skeleton'
-import { RoleOnboardingView } from '@/components/onboarding/role-onboarding-view'
+import {
+  RoleOnboardingView,
+  submitOnboardingChoice,
+} from '@/components/onboarding/role-onboarding-view'
+import { resolveHeaderUser } from '@/integrations/better-auth/header-user'
 import {
   APP_NAV_ITEMS_CLIENT,
   APP_NAV_ITEMS_DESIGNER,
@@ -564,5 +568,86 @@ describe('Task 4: Onboarding Route & Resilience Components', () => {
     )
     expect(onboardingSource).toContain('getSessionUserFn')
     expect(onboardingSource).toContain('resolvePostAuthRedirect')
+  })
+})
+
+describe('Final Review Fixes (Critical & Important)', () => {
+  it('blocks direct client updates to user.role via input: false on Better Auth server and client config', () => {
+    const serverAuthSource = readFileSync(
+      join(process.cwd(), 'src/server/auth.ts'),
+      'utf8',
+    )
+    const clientAuthSource = readFileSync(
+      join(process.cwd(), 'src/lib/auth-client.ts'),
+      'utf8',
+    )
+    expect(serverAuthSource).toContain('input: false')
+    expect(clientAuthSource).toContain('input: false')
+  })
+
+  it('rejects dot-segment, encoded traversal, case-bypassed onboarding/api, and cross-role canonical redirects', () => {
+    expect(sanitizeRedirectPath('/.//evil.com')).toBeNull()
+    expect(sanitizeRedirectPath('/%2e//evil.com')).toBeNull()
+    expect(sanitizeRedirectPath('/foo/..//evil.com')).toBeNull()
+    expect(sanitizeRedirectPath('/%2e%2e//evil.com')).toBeNull()
+    expect(sanitizeRedirectPath('/orders/../onboarding')).toBeNull()
+    expect(sanitizeRedirectPath('/orders/../api/auth/signout')).toBeNull()
+    expect(sanitizeRedirectPath('/Onboarding')).toBeNull()
+    expect(sanitizeRedirectPath('/API/auth/session')).toBeNull()
+    expect(sanitizeRedirectPath('/orders/../orders/ord-1?tab=chat')).toBe(
+      '/orders/ord-1?tab=chat',
+    )
+    expect(resolvePostAuthRedirect('designer', '/orders/../explore')).toBe(
+      '/profile',
+    )
+  })
+
+  it('excludes root landing path "/" as a post-onboarding redirect destination', () => {
+    expect(resolvePostAuthRedirect(null, '/')).toBe('/onboarding')
+    expect(resolvePostAuthRedirect('client', '/')).toBe('/explore')
+    expect(resolvePostAuthRedirect('designer', '/')).toBe('/profile')
+  })
+
+  it('falls back to initialUser.role in BetterAuthHeader and survives transient refetch failures after onboarding commit', async () => {
+    const resolved = resolveHeaderUser(
+      {
+        name: 'Dina',
+        email: 'dina@example.com',
+        image: null,
+        role: null,
+      },
+      {
+        id: 'cli-1',
+        name: 'Dina',
+        email: 'dina@example.com',
+        image: null,
+        role: 'client',
+      },
+    )
+    expect(resolved?.role).toBe('client')
+
+    const navigatedTo: string[] = []
+    await submitOnboardingChoice({
+      role: 'client',
+      redirectTo: null,
+      submitRole: async (role) => ({
+        user: {
+          id: 'cli-1',
+          name: 'Dina',
+          email: 'dina@example.com',
+          image: null,
+          role,
+        },
+        redirectTo: '/explore',
+      }),
+      refreshSession: async () => {
+        throw new Error('Transient refetch failure')
+      },
+      navigateTo: async (href) => {
+        navigatedTo.push(href)
+      },
+    })
+
+    expect(navigatedTo).toEqual(['/explore'])
   })
 })

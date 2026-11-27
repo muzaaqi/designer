@@ -72,6 +72,31 @@ function renderRoleIcon(role: UserRole) {
   )
 }
 
+/** Submits the chosen role, refreshes client session nanostore best-effort, and navigates away. */
+export async function submitOnboardingChoice(params: {
+  role: UserRole
+  redirectTo?: string | null
+  submitRole: (
+    role: UserRole,
+    redirectTo?: string | null,
+  ) => Promise<OnboardingResult>
+  refreshSession?: () => Promise<unknown>
+  navigateTo: (href: string) => Promise<unknown>
+}): Promise<OnboardingResult> {
+  const result = await params.submitRole(params.role, params.redirectTo)
+
+  if (params.refreshSession) {
+    try {
+      await params.refreshSession()
+    } catch {
+      // Role is already committed; avoid bouncing an onboarded user back into ROLE_ALREADY_SET.
+    }
+  }
+
+  await params.navigateTo(result.redirectTo)
+  return result
+}
+
 /** Focused onboarding role picker enforcing one permanent role per account. */
 export function RoleOnboardingView({
   user,
@@ -80,6 +105,7 @@ export function RoleOnboardingView({
   onSubmitRole,
 }: RoleOnboardingViewProps) {
   const router = useRouter()
+  const { refetch: refetchSession } = authClient.useSession()
   const [selectedRole, setSelectedRole] = useState<UserRole | null>(
     initialIntent,
   )
@@ -95,20 +121,21 @@ export function RoleOnboardingView({
     setIsSubmitting(true)
 
     try {
-      const result = onSubmitRole
-        ? await onSubmitRole(selectedRole, redirectTo)
-        : await completeOnboardingFn({
-            data: {
-              role: selectedRole,
-              redirectTo,
-            },
-          })
-
-      await authClient.getSession()
-      await router.invalidate()
-      await router.navigate({
-        href: result.redirectTo,
-        replace: true,
+      await submitOnboardingChoice({
+        role: selectedRole,
+        redirectTo,
+        submitRole:
+          onSubmitRole ??
+          ((role, target) =>
+            completeOnboardingFn({
+              data: { role, redirectTo: target },
+            })),
+        refreshSession: refetchSession,
+        navigateTo: (href) =>
+          router.navigate({
+            href,
+            replace: true,
+          }),
       })
     } catch (err) {
       setSubmitError(

@@ -129,7 +129,7 @@ function hasControlCharacters(value: string): boolean {
   return false
 }
 
-/** Rejects open redirects, protocol-relative URLs, backslashes, API paths, and `/onboarding` loops. */
+/** Rejects open redirects, protocol-relative URLs, dot-segment traversals, backslashes, API paths, and `/onboarding` loops. */
 export function sanitizeRedirectPath(
   redirectTo?: string | null,
 ): string | null {
@@ -147,26 +147,46 @@ export function sanitizeRedirectPath(
     return null
   }
 
+  let parsed: URL
   try {
-    const parsed = new URL(trimmed, 'http://local.invalid')
-    if (parsed.origin !== 'http://local.invalid') {
-      return null
-    }
+    parsed = new URL(trimmed, 'http://local.invalid')
   } catch {
     return null
   }
 
-  const normalized = normalizePathname(trimmed)
+  if (parsed.origin !== 'http://local.invalid') {
+    return null
+  }
+
+  let decodedPath: string
+  try {
+    decodedPath = decodeURIComponent(parsed.pathname)
+  } catch {
+    return null
+  }
+
   if (
-    normalized === '/onboarding' ||
-    normalized.startsWith('/onboarding/') ||
-    normalized === '/api' ||
-    normalized.startsWith('/api/')
+    parsed.pathname.startsWith('//') ||
+    decodedPath.startsWith('//') ||
+    decodedPath.includes('\\') ||
+    hasControlCharacters(decodedPath) ||
+    /\/\.{1,2}(\/|$)/.test(decodedPath)
   ) {
     return null
   }
 
-  return trimmed
+  const canonicalPath = normalizePathname(parsed.pathname)
+  const lowerPath = canonicalPath.toLowerCase()
+  if (
+    lowerPath === '/onboarding' ||
+    lowerPath.startsWith('/onboarding/') ||
+    lowerPath === '/api' ||
+    lowerPath.startsWith('/api/')
+  ) {
+    return null
+  }
+
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`
 }
 
 /** Computes the safe post-authentication or post-onboarding redirect destination by role. */
@@ -175,29 +195,31 @@ export function resolvePostAuthRedirect(
   redirectTo?: string | null,
 ): string {
   const safePath = sanitizeRedirectPath(redirectTo)
+  const effectivePath =
+    safePath && normalizePathname(safePath) !== '/' ? safePath : null
 
   if (!role) {
-    return safePath
-      ? `/onboarding?redirect=${encodeURIComponent(safePath)}`
+    return effectivePath
+      ? `/onboarding?redirect=${encodeURIComponent(effectivePath)}`
       : '/onboarding'
   }
 
   if (role === 'designer') {
-    if (safePath) {
-      const normalized = normalizePathname(safePath)
+    if (effectivePath) {
+      const normalized = normalizePathname(effectivePath).toLowerCase()
       if (
         normalized === '/orders' ||
         normalized.startsWith('/orders/') ||
         normalized === '/profile' ||
         normalized.startsWith('/profile/')
       ) {
-        return safePath
+        return effectivePath
       }
     }
     return '/profile'
   }
 
-  return safePath ?? '/explore'
+  return effectivePath ?? '/explore'
 }
 
 /** Parses optional role pre-selection hint (`?intent=designer`) into a valid `UserRole` or `null`. */

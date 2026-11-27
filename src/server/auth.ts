@@ -47,6 +47,7 @@ function createAuthInstance() {
         role: {
           type: 'string',
           required: false,
+          input: false,
         },
       },
     },

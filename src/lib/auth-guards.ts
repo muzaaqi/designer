@@ -40,12 +40,16 @@ export async function requireAuthBeforeLoad({
 export async function redirectIfUnonboardedBeforeLoad({
   location,
 }: {
-  location: { href: string }
+  location: { href: string; pathname?: string }
 }): Promise<{ user: SessionUser | null }> {
   const user = await getSessionUserFn()
+  const returnTarget =
+    location.pathname === '/' || location.href === '/'
+      ? undefined
+      : location.href
 
   if (user && !user.role) {
-    throw redirect({ href: resolvePostAuthRedirect(null, location.href) })
+    throw redirect({ href: resolvePostAuthRedirect(null, returnTarget) })
   }
 
   return { user }

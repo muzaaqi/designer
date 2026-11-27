@@ -8,7 +8,7 @@ import {
   UserIcon,
 } from 'lucide-react'
 import { authClient } from '#/lib/auth-client'
-import type { SessionUser } from '@/lib/schema/auth'
+import type { SessionUser, UserRole } from '@/lib/schema/auth'
 import { userRoleSchema } from '@/lib/schema/domain'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,38 @@ interface BetterAuthHeaderProps {
   initialUser?: SessionUser | null
 }
 
+export interface HeaderUserSnapshot {
+  name: string
+  email: string
+  image: string | null
+  role: UserRole | null
+}
+
+/** Merges client session state with SSR-resolved `initialUser.role` so newly onboarded roles stay synced. */
+export function resolveHeaderUser(
+  sessionUser:
+    | {
+        name: string
+        email: string
+        image?: string | null
+        role?: unknown
+      }
+    | null
+    | undefined,
+  initialUser: SessionUser | null = null,
+): HeaderUserSnapshot | null {
+  if (sessionUser) {
+    const parsed = userRoleSchema.safeParse(sessionUser.role)
+    return {
+      name: sessionUser.name,
+      email: sessionUser.email,
+      image: sessionUser.image ?? null,
+      role: parsed.success ? parsed.data : (initialUser?.role ?? null),
+    }
+  }
+  return initialUser
+}
+
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/)
   if (parts.length === 0 || !parts[0]) return 'RD'
@@ -40,17 +72,7 @@ export default function BetterAuthHeader({
   const router = useRouter()
   const { data: session, isPending } = authClient.useSession()
 
-  const activeUser = session?.user
-    ? {
-        name: session.user.name,
-        email: session.user.email,
-        image: session.user.image ?? null,
-        role: (() => {
-          const parsed = userRoleSchema.safeParse(session.user.role)
-          return parsed.success ? parsed.data : null
-        })(),
-      }
-    : initialUser
+  const activeUser = resolveHeaderUser(session?.user, initialUser)
 
   if (isPending && !activeUser) {
     return <Skeleton shape="circle" className="size-8" />
