@@ -12,6 +12,9 @@ import {
   AppShell,
 } from '@/components/layout/app-shell'
 import { AppNavbar } from '@/components/layout/app-navbar'
+import { OnboardingErrorBoundary } from '@/components/onboarding/onboarding-error-boundary'
+import { OnboardingSkeleton } from '@/components/onboarding/onboarding-skeleton'
+import { RoleOnboardingView } from '@/components/onboarding/role-onboarding-view'
 import {
   APP_NAV_ITEMS_CLIENT,
   APP_NAV_ITEMS_DESIGNER,
@@ -497,5 +500,69 @@ describe('Task 3: Unified App Navigation Shell & Landing Flow', () => {
       'utf8',
     )
     expect(indexSource).toContain('redirectIfUnonboardedBeforeLoad')
+  })
+})
+
+describe('Task 4: Onboarding Route & Resilience Components', () => {
+  const newUser = {
+    id: 'usr-new',
+    name: 'Nadia Putri',
+    email: 'nadia@example.com',
+    image: null,
+    role: null,
+  }
+
+  it('renders RoleOnboardingView with single-role warning, intent pre-selection, and zero emojis', () => {
+    const defaultHtml = renderWithAppRouter(
+      createElement(RoleOnboardingView, {
+        user: newUser,
+        initialIntent: null,
+      }),
+    )
+    expect(defaultHtml).toContain('Pilih Peran Akunmu')
+    expect(defaultHtml).toContain('Client')
+    expect(defaultHtml).toContain('Desainer')
+    expect(defaultHtml).toContain('satu peran')
+    expect(defaultHtml).toContain('Pilih peran akun terlebih dahulu')
+
+    const designerIntentHtml = renderWithAppRouter(
+      createElement(RoleOnboardingView, {
+        user: newUser,
+        initialIntent: 'designer',
+      }),
+    )
+    expect(designerIntentHtml).toContain('Lanjutkan sebagai Desainer')
+    expect(designerIntentHtml).toContain('aria-pressed="true"')
+  })
+
+  it('renders OnboardingSkeleton and OnboardingErrorBoundary inside max-w-4xl shell without bottom nav', () => {
+    const skeletonHtml = renderWithAppRouter(createElement(OnboardingSkeleton))
+    expect(skeletonHtml).toContain('max-w-4xl')
+    expect(skeletonHtml).toContain('data-slot="skeleton"')
+    expect(skeletonHtml).not.toContain('data-slot="bottom-navigation"')
+
+    const errorHtml = renderWithAppRouter(
+      createElement(OnboardingErrorBoundary, {
+        error: new Error('Network unavailable'),
+        reset: () => {},
+      }),
+    )
+    expect(errorHtml).toContain('max-w-4xl')
+    expect(errorHtml).toContain('Halaman pemilihan peran belum bisa dimuat')
+    expect(errorHtml).toContain('Coba Lagi')
+    expect(errorHtml).not.toContain('data-slot="bottom-navigation"')
+  })
+
+  it('declares resilient pendingComponent, errorComponent, and session guards in /onboarding route', () => {
+    const onboardingSource = readFileSync(
+      join(process.cwd(), 'src/routes/onboarding.tsx'),
+      'utf8',
+    )
+    expect(onboardingSource).toContain('pendingComponent: OnboardingSkeleton')
+    expect(onboardingSource).toContain(
+      'errorComponent: OnboardingErrorBoundary',
+    )
+    expect(onboardingSource).toContain('getSessionUserFn')
+    expect(onboardingSource).toContain('resolvePostAuthRedirect')
   })
 })

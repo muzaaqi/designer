@@ -31,13 +31,13 @@
 
 ## Fase 2 — Auth Guard, App Navigation Shell & Onboarding (`/onboarding`)
 
-- [ ] Buat helper sesi & proteksi akses server (`getSessionUser`, `requireAuthenticatedUser`, validasi role `'client' | 'designer'`) serta update `lastSeenAt`
-- [ ] Buat layout navigasi aplikasi terpadu sesuai role:
+- [x] Buat helper sesi & proteksi akses server (`getSessionUser`, `requireAuthenticatedUser`, validasi role `'client' | 'designer'`) serta update `lastSeenAt`
+- [x] Buat layout navigasi aplikasi terpadu sesuai role:
   - Navbar atas untuk tablet (`md`) & desktop + `BottomNavigation` smartphone (`< md`) berlabel **1 kata** (`Beranda`, `Cari`, `Pesanan`, `Profil` untuk Client; `Beranda`, `Pesanan`, `Profil` untuk Designer — tanpa `Cari` di Designer dan tanpa `Favorit` di navigasi global)
   - Pastikan `BottomNavigation` tidak dipasang di `/`, `/onboarding`, `/designers/$designerId`, `/apply/$designerId`, `/orders/$orderId`, maupun `/orders/$orderId/payment`
-- [ ] Bangun halaman `/onboarding` (`FR-01`–`FR-02`): pemilihan peran (`client` vs `designer`) dengan validasi server satu role per akun, dilengkapi `pendingComponent` dan `errorComponent`
-- [ ] Atur redirect pasca-login Google: akun tanpa role diarahkan ke `/onboarding`; Designer baru ke `/profile`, Client ke `/explore` atau `/orders`
-- [ ] Tambah unit test logika onboarding & role guard
+- [x] Bangun halaman `/onboarding` (`FR-01`–`FR-02`): pemilihan peran (`client` vs `designer`) dengan validasi server satu role per akun, dilengkapi `pendingComponent` dan `errorComponent`
+- [x] Atur redirect pasca-login Google: akun tanpa role diarahkan ke `/onboarding`; Designer baru ke `/profile`, Client ke `/explore` atau `/orders`
+- [x] Tambah unit test logika onboarding & role guard
 
 ---
 
