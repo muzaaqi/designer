@@ -22,6 +22,7 @@ import {
   portfolioItems,
   reviews,
 } from '@/server/db/schema/index'
+import { getSampleSeedDataset, seedDatabase } from '@/server/db/seed'
 
 describe('Task 1: Isomorphic Domain Schemas', () => {
   it('exposes all 13 PRD order lifecycle statuses including rejected', () => {
@@ -177,7 +178,9 @@ describe('Task 3: Generated Migration Integrity', () => {
     const drizzleDir = join(process.cwd(), 'drizzle')
     const sqlFiles = readdirSync(drizzleDir).filter((f) => f.endsWith('.sql')).sort()
     expect(sqlFiles.length).toBeGreaterThanOrEqual(2)
-    const latestSql = readFileSync(join(drizzleDir, sqlFiles[sqlFiles.length - 1]!), 'utf8')
+    const latestSqlFile = sqlFiles.at(-1)
+    expect(latestSqlFile).toBeDefined()
+    const latestSql = readFileSync(join(drizzleDir, String(latestSqlFile)), 'utf8')
 
     expect(latestSql).toContain('CREATE TABLE "favorites"')
     expect(latestSql).toContain('CREATE TABLE "reviews"')
@@ -188,5 +191,56 @@ describe('Task 3: Generated Migration Integrity', () => {
     expect(latestSql).toContain('"attachment_key"')
     expect(latestSql).toContain('"read_at"')
     expect(latestSql).toContain('reviews_rating_range')
+  })
+})
+
+describe('Task 4: Environment Template & Idempotent Seed', () => {
+  it('documents all serverEnvSchema keys in .env.example', () => {
+    const envExample = readFileSync(join(process.cwd(), '.env.example'), 'utf8')
+    const expectedKeys = [
+      'DATABASE_URL',
+      'DATABASE_URL_POOLER',
+      'BETTER_AUTH_SECRET',
+      'BETTER_AUTH_URL',
+      'GOOGLE_CLIENT_ID',
+      'GOOGLE_CLIENT_SECRET',
+      'DOKU_CLIENT_ID',
+      'DOKU_SECRET_KEY',
+      'DOKU_IS_PRODUCTION',
+      'DOKU_NOTIFICATION_PATH',
+      'R2_ACCOUNT_ID',
+      'R2_ACCESS_KEY_ID',
+      'R2_SECRET_ACCESS_KEY',
+      'R2_BUCKET_NAME',
+      'R2_PUBLIC_URL',
+    ]
+    for (const key of expectedKeys) {
+      expect(envExample).toContain(`${key}=`)
+    }
+  })
+
+  it('produces schema-valid deterministic seed records without fake ratings', () => {
+    const data = getSampleSeedDataset()
+    expect(data.designers.length).toBeGreaterThanOrEqual(4)
+    expect(data.portfolioItems.length).toBeGreaterThanOrEqual(6)
+
+    for (const designer of data.designers) {
+      expect(designerProfileInputSchema.safeParse(designer.profile).success).toBe(true)
+    }
+    for (const item of data.portfolioItems) {
+      expect(portfolioItemInputSchema.safeParse(item).success).toBe(true)
+    }
+    for (const rev of data.reviews) {
+      expect(reviewInputSchema.safeParse(rev).success).toBe(true)
+    }
+  })
+
+  it('refuses seeding when DATABASE_URL is a dummy placeholder outside production', async () => {
+    await expect(
+      seedDatabase(undefined, {
+        DATABASE_URL: 'postgresql://username:password@localhost:5432/mydb',
+        nodeEnv: 'development',
+      }),
+    ).rejects.toThrow('DATABASE_URL')
   })
 })
