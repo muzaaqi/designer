@@ -6,9 +6,7 @@ import type {
   RoomCategory,
   UserRole,
 } from '../../lib/schema/domain.ts'
-import { getServerEnv } from '../env.ts'
 import { isDatabaseConfigured } from '../services/landing.ts'
-import { db, pool } from './index.ts'
 import type { Database } from './index.ts'
 import {
   briefs,
@@ -426,25 +424,29 @@ export function getSampleSeedDataset(): SeedDataset {
  * Populates Neon PostgreSQL idempotently using deterministic IDs and ON CONFLICT DO NOTHING.
  */
 export async function seedDatabase(
-  database: Database = db,
+  database?: Database,
   options?: SeedOptions,
 ): Promise<{
   designersSeeded: number
   portfolioSeeded: number
   reviewsSeeded: number
 }> {
-  const databaseUrl = options?.DATABASE_URL ?? getServerEnv().DATABASE_URL
+  const databaseUrl =
+    options?.DATABASE_URL ??
+    (typeof process !== 'undefined' ? process.env.DATABASE_URL : undefined) ??
+    ''
   const nodeEnv = options?.nodeEnv ?? process.env.NODE_ENV ?? 'development'
 
   if (!isDatabaseConfigured(databaseUrl, nodeEnv)) {
     throw new Error(
-      'DATABASE_URL points to a placeholder value. Configure a real Neon URL in .env.local before running db:seed.',
+      'DATABASE_URL is empty or points to a placeholder value. Configure a real Neon URL in .env.local before running db:seed.',
     )
   }
 
+  const targetDb = database ?? (await import('./index.ts')).db
   const data = getSampleSeedDataset()
 
-  await database.transaction(async (tx) => {
+  await targetDb.transaction(async (tx) => {
     await tx
       .insert(user)
       .values([data.client, ...data.designers.map((d) => d.user)])
@@ -504,14 +506,13 @@ export async function seedDatabase(
 
 if (import.meta.main) {
   seedDatabase()
-    .then((summary) => {
+    .then(async (summary) => {
       console.log('Seed completed:', summary)
+      const { pool } = await import('./index.ts')
+      await pool.end()
     })
     .catch((err) => {
       console.error('Seed failed:', err)
       process.exitCode = 1
-    })
-    .finally(async () => {
-      await pool.end()
     })
 }

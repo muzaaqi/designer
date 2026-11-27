@@ -83,7 +83,7 @@ export type DesignerProfileInput = z.infer<typeof designerProfileInputSchema>
 export const portfolioItemInputSchema = z.object({
   title: z.string().trim().min(1).max(150),
   description: z.string().trim().max(1000).nullable().optional(),
-  imageUrl: z.string().url(),
+  imageUrl: z.url({ protocol: /^https?$/ }),
   category: roomCategorySchema,
   completionYear: z
     .number()

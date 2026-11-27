@@ -1,9 +1,11 @@
+import { sql } from 'drizzle-orm'
 import {
   pgTable,
   text,
   timestamp,
   boolean,
   integer,
+  check,
   index,
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
@@ -56,6 +58,10 @@ export const portfolioItems = pgTable(
   (table) => [
     index('portfolio_items_designer_sort_idx').on(table.designerId, table.sortOrder),
     index('portfolio_items_category_idx').on(table.category),
+    check(
+      'portfolio_items_completion_year_range',
+      sql`${table.completionYear} IS NULL OR (${table.completionYear} >= 1980 AND ${table.completionYear} <= 2100)`,
+    ),
   ],
 )
 

@@ -21,6 +21,9 @@ export function isDatabaseConfigured(
   databaseUrl: string,
   nodeEnv: string = process.env.NODE_ENV ?? 'development',
 ): boolean {
+  if (!databaseUrl.trim()) {
+    return false
+  }
   if (nodeEnv === 'production') {
     return true
   }

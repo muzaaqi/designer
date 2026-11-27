@@ -1,0 +1,1 @@
+ALTER TABLE "portfolio_items" ADD CONSTRAINT "portfolio_items_completion_year_range" CHECK ("portfolio_items"."completion_year" IS NULL OR ("portfolio_items"."completion_year" >= 1980 AND "portfolio_items"."completion_year" <= 2100));

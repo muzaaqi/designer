@@ -23,6 +23,7 @@ import {
   reviews,
 } from '@/server/db/schema/index'
 import { getSampleSeedDataset, seedDatabase } from '@/server/db/seed'
+import { isDatabaseConfigured } from '@/server/services/landing'
 
 describe('Task 1: Isomorphic Domain Schemas', () => {
   it('exposes all 13 PRD order lifecycle statuses including rejected', () => {
@@ -178,19 +179,20 @@ describe('Task 3: Generated Migration Integrity', () => {
     const drizzleDir = join(process.cwd(), 'drizzle')
     const sqlFiles = readdirSync(drizzleDir).filter((f) => f.endsWith('.sql')).sort()
     expect(sqlFiles.length).toBeGreaterThanOrEqual(2)
-    const latestSqlFile = sqlFiles.at(-1)
-    expect(latestSqlFile).toBeDefined()
-    const latestSql = readFileSync(join(drizzleDir, String(latestSqlFile)), 'utf8')
+    const phaseSql = sqlFiles
+      .slice(1)
+      .map((f) => readFileSync(join(drizzleDir, f), 'utf8'))
+      .join('\n')
 
-    expect(latestSql).toContain('CREATE TABLE "favorites"')
-    expect(latestSql).toContain('CREATE TABLE "reviews"')
-    expect(latestSql).toContain('"city"')
-    expect(latestSql).toContain('"last_seen_at"')
-    expect(latestSql).toContain('"completion_year"')
-    expect(latestSql).toContain('"decline_reason"')
-    expect(latestSql).toContain('"attachment_key"')
-    expect(latestSql).toContain('"read_at"')
-    expect(latestSql).toContain('reviews_rating_range')
+    expect(phaseSql).toContain('CREATE TABLE "favorites"')
+    expect(phaseSql).toContain('CREATE TABLE "reviews"')
+    expect(phaseSql).toContain('"city"')
+    expect(phaseSql).toContain('"last_seen_at"')
+    expect(phaseSql).toContain('"completion_year"')
+    expect(phaseSql).toContain('"decline_reason"')
+    expect(phaseSql).toContain('"attachment_key"')
+    expect(phaseSql).toContain('"read_at"')
+    expect(phaseSql).toContain('reviews_rating_range')
   })
 })
 
@@ -239,6 +241,123 @@ describe('Task 4: Environment Template & Idempotent Seed', () => {
     await expect(
       seedDatabase(undefined, {
         DATABASE_URL: 'postgresql://username:password@localhost:5432/mydb',
+        nodeEnv: 'development',
+      }),
+    ).rejects.toThrow('DATABASE_URL')
+  })
+})
+
+describe('Final Review Fixes (Important Findings)', () => {
+  it('rejects non-HTTP imageUrl protocols such as javascript: and data:', () => {
+    expect(
+      portfolioItemInputSchema.safeParse({
+        title: 'XSS Scheme',
+        imageUrl: 'javascript:alert(1)',
+        category: 'bedroom',
+      }).success,
+    ).toBe(false)
+    expect(
+      portfolioItemInputSchema.safeParse({
+        title: 'Data URI',
+        imageUrl: 'data:image/png;base64,AAAA',
+        category: 'bedroom',
+      }).success,
+    ).toBe(false)
+  })
+
+  it('validates chat image attachments, rejects partial/negative metadata, and allows explicit null text attachments', () => {
+    expect(
+      chatMessageInputSchema.safeParse({
+        orderId: 'ord-1',
+        messageType: 'text',
+        content: 'Tanpa lampiran',
+        attachmentKey: null,
+        attachmentName: null,
+        attachmentMime: null,
+        attachmentSize: null,
+      }).success,
+    ).toBe(true)
+
+    expect(
+      chatMessageInputSchema.safeParse({
+        orderId: 'ord-1',
+        messageType: 'image',
+        content: 'Foto referensi',
+        attachmentKey: 'orders/ord-1/chat/ref.webp',
+        attachmentName: 'ref.webp',
+        attachmentMime: 'image/webp',
+        attachmentSize: 102400,
+      }).success,
+    ).toBe(true)
+
+    expect(
+      chatMessageInputSchema.safeParse({
+        orderId: 'ord-1',
+        messageType: 'image',
+        content: 'Kurang nama file',
+        attachmentKey: 'orders/ord-1/chat/ref.webp',
+        attachmentMime: 'image/webp',
+        attachmentSize: 1024,
+      }).success,
+    ).toBe(false)
+
+    expect(
+      chatMessageInputSchema.safeParse({
+        orderId: 'ord-1',
+        messageType: 'file',
+        content: 'Ukuran negatif',
+        attachmentKey: 'orders/ord-1/chat/a.pdf',
+        attachmentName: 'a.pdf',
+        attachmentMime: 'application/pdf',
+        attachmentSize: -5,
+      }).success,
+    ).toBe(false)
+  })
+
+  it('enforces exact unique index names/columns, portfolio completion_year DB check, and migration SQL presence', () => {
+    const favConfig = getTableConfig(favorites)
+    const favUnique = favConfig.indexes.find(
+      (idx) => idx.config.name === 'favorites_user_portfolio_uidx',
+    )
+    expect(favUnique?.config.unique).toBe(true)
+    expect(
+      favUnique?.config.columns.map((c) => ('name' in c ? c.name : '')),
+    ).toEqual(['user_id', 'portfolio_item_id'])
+
+    const revConfig = getTableConfig(reviews)
+    const revUnique = revConfig.indexes.find(
+      (idx) => idx.config.name === 'reviews_order_uidx',
+    )
+    expect(revUnique?.config.unique).toBe(true)
+    expect(
+      revUnique?.config.columns.map((c) => ('name' in c ? c.name : '')),
+    ).toEqual(['order_id'])
+
+    const portConfig = getTableConfig(portfolioItems)
+    expect(
+      portConfig.checks.some((c) => c.name === 'portfolio_items_completion_year_range'),
+    ).toBe(true)
+
+    const drizzleDir = join(process.cwd(), 'drizzle')
+    const phaseSql = readdirSync(drizzleDir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+      .slice(1)
+      .map((f) => readFileSync(join(drizzleDir, f), 'utf8'))
+      .join('\n')
+
+    expect(phaseSql).toContain('favorites_user_portfolio_uidx')
+    expect(phaseSql).toContain('reviews_order_uidx')
+    expect(phaseSql).toContain('messages_attachment_size_positive')
+    expect(phaseSql).toContain('portfolio_items_completion_year_range')
+  })
+
+  it('treats empty/whitespace DATABASE_URL as unconfigured in isDatabaseConfigured and seedDatabase', async () => {
+    expect(isDatabaseConfigured('', 'development')).toBe(false)
+    expect(isDatabaseConfigured('   ', 'production')).toBe(false)
+    await expect(
+      seedDatabase(undefined, {
+        DATABASE_URL: '',
         nodeEnv: 'development',
       }),
     ).rejects.toThrow('DATABASE_URL')
