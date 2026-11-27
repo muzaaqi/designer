@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'bun:test'
 import {
   APP_NAV_ITEMS_CLIENT,
@@ -11,6 +13,12 @@ import {
   sessionUserSchema,
   shouldShowBottomNavigation,
 } from '@/lib/schema/auth'
+import {
+  AuthError,
+  completeOnboardingLogic,
+  getSessionUserLogic,
+  requireAuthenticatedUserLogic,
+} from '@/server/services/auth-guard'
 
 describe('Task 1: Isomorphic Auth, Redirect & Navigation Contracts', () => {
   it('validates SessionUser and onboarding payload roles strictly', () => {
@@ -102,5 +110,250 @@ describe('Task 1: Isomorphic Auth, Redirect & Navigation Contracts', () => {
       false,
     )
     expect(resolveActiveNavHref('/orders/ord-1', 'designer')).toBe('/orders')
+  })
+})
+
+describe('Task 2: Session Guards, Presence & Onboarding Logic', () => {
+  it('returns null cleanly when database is unconfigured or session is empty', async () => {
+    let sessionQueried = false
+    const result = await getSessionUserLogic(new Headers(), {
+      isDbConfigured: () => false,
+      readAuthSession: async () => {
+        sessionQueried = true
+        return { userId: 'usr-1' }
+      },
+      findUserById: async () => null,
+      touchDesignerPresence: async () => {},
+    })
+
+    expect(result).toBeNull()
+    expect(sessionQueried).toBe(false)
+
+    const anonymous = await getSessionUserLogic(new Headers(), {
+      isDbConfigured: () => true,
+      readAuthSession: async () => null,
+      findUserById: async () => null,
+      touchDesignerPresence: async () => {},
+    })
+    expect(anonymous).toBeNull()
+  })
+
+  it('updates designer lastSeenAt only for designers and fails closed on unknown DB roles', async () => {
+    const touchedIds: string[] = []
+    const now = new Date('2026-11-27T11:00:00.000Z')
+
+    const designer = await getSessionUserLogic(new Headers(), {
+      isDbConfigured: () => true,
+      readAuthSession: async () => ({ userId: 'des-1' }),
+      findUserById: async () => ({
+        id: 'des-1',
+        name: 'Raka Studio',
+        email: 'raka@example.com',
+        image: null,
+        role: 'designer',
+      }),
+      touchDesignerPresence: async (userId) => {
+        touchedIds.push(userId)
+      },
+      now: () => now,
+    })
+
+    expect(designer?.role).toBe('designer')
+    expect(touchedIds).toEqual(['des-1'])
+
+    const client = await getSessionUserLogic(new Headers(), {
+      isDbConfigured: () => true,
+      readAuthSession: async () => ({ userId: 'cli-1' }),
+      findUserById: async () => ({
+        id: 'cli-1',
+        name: 'Dina',
+        email: 'dina@example.com',
+        image: null,
+        role: 'client',
+      }),
+      touchDesignerPresence: async (userId) => {
+        touchedIds.push(userId)
+      },
+      now: () => now,
+    })
+
+    expect(client?.role).toBe('client')
+    expect(touchedIds).toEqual(['des-1'])
+
+    const unknownRoleUser = await getSessionUserLogic(new Headers(), {
+      isDbConfigured: () => true,
+      readAuthSession: async () => ({ userId: 'usr-x' }),
+      findUserById: async () => ({
+        id: 'usr-x',
+        name: 'Tamper',
+        email: 'tamper@example.com',
+        image: null,
+        role: 'superadmin',
+      }),
+      touchDesignerPresence: async (userId) => {
+        touchedIds.push(userId)
+      },
+    })
+
+    expect(unknownRoleUser?.role).toBeNull()
+    expect(touchedIds).toEqual(['des-1'])
+  })
+
+  it('enforces authentication, onboarding status, and allowedRoles on requireAuthenticatedUserLogic', () => {
+    expect(() => requireAuthenticatedUserLogic(null)).toThrow(AuthError)
+    try {
+      requireAuthenticatedUserLogic(null)
+    } catch (err) {
+      expect(err).toBeInstanceOf(AuthError)
+      expect((err as AuthError).code).toBe('UNAUTHORIZED')
+      expect((err as AuthError).statusCode).toBe(401)
+    }
+
+    const unonboarded = {
+      id: 'usr-1',
+      name: 'Nadia',
+      email: 'nadia@example.com',
+      image: null,
+      role: null,
+    }
+    expect(() => requireAuthenticatedUserLogic(unonboarded)).toThrow(AuthError)
+    expect(
+      requireAuthenticatedUserLogic(unonboarded, { requireOnboarded: false }),
+    ).toEqual(unonboarded)
+
+    const clientUser = { ...unonboarded, role: 'client' as const }
+    expect(() =>
+      requireAuthenticatedUserLogic(clientUser, { allowedRoles: ['designer'] }),
+    ).toThrow(AuthError)
+    expect(
+      requireAuthenticatedUserLogic(clientUser, {
+        allowedRoles: ['client', 'designer'],
+      }),
+    ).toEqual(clientUser)
+  })
+
+  it('assigns role atomically once, seeds designer profile with lastSeenAt, and rejects duplicate role changes', async () => {
+    const createdProfiles: Array<{ userId: string; seenAt: Date }> = []
+    const now = new Date('2026-11-27T11:30:00.000Z')
+
+    const designerResult = await completeOnboardingLogic(
+      { userId: 'des-2', role: 'designer', redirectTo: '/explore' },
+      {
+        now: () => now,
+        findUserById: async () => ({
+          id: 'des-2',
+          name: 'Sora Interior',
+          email: 'sora@example.com',
+          image: null,
+          role: null,
+        }),
+        claimRoleOnce: async (userId, role) => ({
+          id: userId,
+          name: 'Sora Interior',
+          email: 'sora@example.com',
+          image: null,
+          role,
+        }),
+        ensureDesignerProfile: async (userId, seenAt) => {
+          createdProfiles.push({ userId, seenAt })
+        },
+      },
+    )
+
+    expect(designerResult.user.role).toBe('designer')
+    expect(designerResult.redirectTo).toBe('/profile')
+    expect(createdProfiles).toEqual([{ userId: 'des-2', seenAt: now }])
+
+    const clientResult = await completeOnboardingLogic(
+      { userId: 'cli-2', role: 'client', redirectTo: '/orders' },
+      {
+        now: () => now,
+        findUserById: async () => ({
+          id: 'cli-2',
+          name: 'Bima',
+          email: 'bima@example.com',
+          image: null,
+          role: null,
+        }),
+        claimRoleOnce: async (userId, role) => ({
+          id: userId,
+          name: 'Bima',
+          email: 'bima@example.com',
+          image: null,
+          role,
+        }),
+        ensureDesignerProfile: async () => {
+          throw new Error('Must not create designer profile for client')
+        },
+      },
+    )
+    expect(clientResult.redirectTo).toBe('/orders')
+
+    await expect(
+      completeOnboardingLogic(
+        { userId: 'cli-2', role: 'designer' },
+        {
+          findUserById: async () => ({
+            id: 'cli-2',
+            name: 'Bima',
+            email: 'bima@example.com',
+            image: null,
+            role: 'client',
+          }),
+          claimRoleOnce: async () => null,
+          ensureDesignerProfile: async () => {},
+        },
+      ),
+    ).rejects.toThrow(AuthError)
+
+    // Race condition simulation: initial read saw null, atomic conditional UPDATE returns null
+    let raceError: unknown = null
+    try {
+      await completeOnboardingLogic(
+        { userId: 'cli-3', role: 'designer' },
+        {
+          findUserById: async () => ({
+            id: 'cli-3',
+            name: 'Concurrent',
+            email: 'race@example.com',
+            image: null,
+            role: null,
+          }),
+          claimRoleOnce: async () => null,
+          ensureDesignerProfile: async () => {
+            throw new Error('Must not create profile when role claim failed')
+          },
+        },
+      )
+    } catch (err) {
+      raceError = err
+    }
+    expect(raceError).toBeInstanceOf(AuthError)
+    expect((raceError as AuthError).code).toBe('ROLE_ALREADY_SET')
+    expect((raceError as AuthError).statusCode).toBe(409)
+  })
+
+  it('keeps server-only modules out of src/server/functions/auth.ts and src/lib/auth-client.ts', async () => {
+    const fnSource = readFileSync(
+      join(process.cwd(), 'src/server/functions/auth.ts'),
+      'utf8',
+    )
+    expect(fnSource).not.toContain('@/server/db')
+    expect(fnSource).not.toContain('@/server/env')
+    expect(fnSource).not.toContain("from '@/server/auth")
+    expect(fnSource).not.toContain('drizzle-orm')
+
+    const clientSource = readFileSync(
+      join(process.cwd(), 'src/lib/auth-client.ts'),
+      'utf8',
+    )
+    expect(clientSource).not.toContain('@/server/auth')
+    expect(clientSource).not.toContain('@/server/db')
+
+    const fnModule = await import('@/server/functions/auth')
+    expect(Object.keys(fnModule).sort()).toEqual([
+      'completeOnboardingFn',
+      'getSessionUserFn',
+    ])
   })
 })

@@ -58,11 +58,17 @@ function createAuthInstance() {
   })
 }
 
+export function getAuthInstance() {
+  if (!authInstance) {
+    authInstance = createAuthInstance()
+  }
+  return authInstance
+}
+
 export const auth = {
-  handler: (request: Request) => {
-    if (!authInstance) {
-      authInstance = createAuthInstance()
-    }
-    return authInstance.handler(request)
+  handler: (request: Request) => getAuthInstance().handler(request),
+  api: {
+    getSession: (opts: { headers: Headers }) =>
+      getAuthInstance().api.getSession(opts),
   },
 }
