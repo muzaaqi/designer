@@ -1,5 +1,15 @@
-import { HomeIcon, LogOutIcon, SearchIcon } from 'lucide-react'
+import { useRouter } from '@tanstack/react-router'
+import {
+  ClipboardListIcon,
+  HomeIcon,
+  LogOutIcon,
+  SearchIcon,
+  UserCheckIcon,
+  UserIcon,
+} from 'lucide-react'
 import { authClient } from '#/lib/auth-client'
+import type { SessionUser } from '@/lib/schema/auth'
+import { userRoleSchema } from '@/lib/schema/domain'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -13,6 +23,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 
+interface BetterAuthHeaderProps {
+  initialUser?: SessionUser | null
+}
+
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/)
   if (parts.length === 0 || !parts[0]) return 'RD'
@@ -20,18 +34,50 @@ function getInitials(name: string): string {
   return `${parts[0].charAt(0)}${parts[1]?.charAt(0) ?? ''}`.toUpperCase()
 }
 
-export default function BetterAuthHeader() {
+export default function BetterAuthHeader({
+  initialUser = null,
+}: BetterAuthHeaderProps) {
+  const router = useRouter()
   const { data: session, isPending } = authClient.useSession()
 
-  if (isPending) {
+  const activeUser = session?.user
+    ? {
+        name: session.user.name,
+        email: session.user.email,
+        image: session.user.image ?? null,
+        role: (() => {
+          const parsed = userRoleSchema.safeParse(session.user.role)
+          return parsed.success ? parsed.data : null
+        })(),
+      }
+    : initialUser
+
+  if (isPending && !activeUser) {
     return <Skeleton shape="circle" className="size-8" />
   }
 
-  if (!session?.user) {
+  if (!activeUser) {
     return null
   }
 
-  const userName = session.user.name || 'Pengguna'
+  const userName = activeUser.name || 'Pengguna'
+
+  const handleLinkClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    href: string,
+  ) => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return
+    }
+    event.preventDefault()
+    void router.navigate({ href })
+  }
 
   return (
     <DropdownMenu>
@@ -46,8 +92,8 @@ export default function BetterAuthHeader() {
         }
       >
         <Avatar size="sm">
-          {session.user.image && (
-            <AvatarImage src={session.user.image} alt={userName} />
+          {activeUser.image && (
+            <AvatarImage src={activeUser.image} alt={userName} />
           )}
           <AvatarFallback>{getInitials(userName)}</AvatarFallback>
         </Avatar>
@@ -60,25 +106,82 @@ export default function BetterAuthHeader() {
                 {userName}
               </span>
               <span className="text-xs font-normal text-muted-foreground">
-                {session.user.email}
+                {activeUser.email}
               </span>
             </div>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem render={<a href="#top" />}>
+          <DropdownMenuItem
+            render={
+              <a
+                href="/"
+                onClick={(event) => handleLinkClick(event, '/')}
+              />
+            }
+          >
             <HomeIcon />
             Beranda
           </DropdownMenuItem>
-          <DropdownMenuItem render={<a href="#designers" />}>
-            <SearchIcon />
-            Cari Desainer
-          </DropdownMenuItem>
+          {activeUser.role === 'client' && (
+            <DropdownMenuItem
+              render={
+                <a
+                  href="/explore"
+                  onClick={(event) => handleLinkClick(event, '/explore')}
+                />
+              }
+            >
+              <SearchIcon />
+              Cari
+            </DropdownMenuItem>
+          )}
+          {activeUser.role ? (
+            <>
+              <DropdownMenuItem
+                render={
+                  <a
+                    href="/orders"
+                    onClick={(event) => handleLinkClick(event, '/orders')}
+                  />
+                }
+              >
+                <ClipboardListIcon />
+                Pesanan
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                render={
+                  <a
+                    href="/profile"
+                    onClick={(event) => handleLinkClick(event, '/profile')}
+                  />
+                }
+              >
+                <UserIcon />
+                Profil
+              </DropdownMenuItem>
+            </>
+          ) : (
+            <DropdownMenuItem
+              render={
+                <a
+                  href="/onboarding"
+                  onClick={(event) => handleLinkClick(event, '/onboarding')}
+                />
+              }
+            >
+              <UserCheckIcon />
+              Pilih Peran
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             variant="destructive"
             onClick={() => {
-              void authClient.signOut()
+              void authClient.signOut().then(() => {
+                void router.invalidate()
+                void router.navigate({ href: '/' })
+              })
             }}
           >
             <LogOutIcon />

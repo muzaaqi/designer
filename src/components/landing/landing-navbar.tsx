@@ -73,13 +73,15 @@ export function LandingNavbar() {
   const [authError, setAuthError] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState(false)
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (intent?: 'designer') => {
     setAuthError(null)
     setSigningIn(true)
+    const callbackURL =
+      intent === 'designer' ? '/onboarding?intent=designer' : '/onboarding'
     try {
       const result = await authClient.signIn.social({
         provider: 'google',
-        callbackURL: '/',
+        callbackURL,
       })
       if (result.error) {
         setAuthError(
@@ -159,7 +161,7 @@ export function LandingNavbar() {
                 variant="beige"
                 disabled={signingIn}
                 onClick={() => {
-                  void handleGoogleSignIn()
+                  void handleGoogleSignIn('designer')
                 }}
               >
                 Daftar Jadi Desainer
@@ -197,7 +199,7 @@ export function LandingNavbar() {
                 size="sm"
                 disabled={signingIn}
                 onClick={() => {
-                  void handleGoogleSignIn()
+                  void handleGoogleSignIn('designer')
                 }}
               >
                 Daftar

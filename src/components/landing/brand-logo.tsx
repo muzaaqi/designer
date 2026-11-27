@@ -2,13 +2,18 @@ import { cn } from 'cn'
 
 interface BrandLogoProps {
   light?: boolean
+  href?: string
   className?: string
 }
 
-export function BrandLogo({ light = false, className }: BrandLogoProps) {
+export function BrandLogo({
+  light = false,
+  href = '#top',
+  className,
+}: BrandLogoProps) {
   return (
     <a
-      href="#top"
+      href={href}
       aria-label="Ruang Desain"
       className={cn(
         'inline-flex items-center gap-2.5 text-xs leading-none tracking-wider uppercase',

@@ -132,7 +132,7 @@ function NavigationMenuLink({
       data-slot="navigation-menu-link"
       className={cn(
         variant === "navbar"
-          ? "flex items-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium whitespace-nowrap text-white/80 transition-colors outline-none hover:bg-white/10 hover:text-white focus:bg-white/10 focus:text-white focus-visible:ring-3 focus-visible:ring-ring/50 lg:px-4 lg:text-[13px]"
+          ? "flex items-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium whitespace-nowrap text-white/80 transition-colors outline-none hover:bg-white/10 hover:text-white focus:bg-white/10 focus:text-white focus-visible:ring-3 focus-visible:ring-ring/50 data-active:bg-white/15 data-active:text-white lg:px-4 lg:text-[13px] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           : "flex items-center gap-1.5 rounded-md p-2 text-sm transition-all outline-none hover:bg-muted focus:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 in-data-[slot=navigation-menu-content]:rounded-sm data-[active=true]:bg-muted/50 data-[active=true]:hover:bg-muted data-[active=true]:focus:bg-muted [&_svg:not([class*='size-'])]:size-4",
         className
       )}

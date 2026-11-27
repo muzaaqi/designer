@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { redirectIfUnonboardedBeforeLoad } from '@/lib/auth-guards'
 import { getLandingData } from '@/server/functions/landing'
 import { DesignersSection } from '@/components/landing/designers-section'
 import { HeroSection } from '@/components/landing/hero-section'
@@ -12,6 +13,7 @@ import { ServicesSection } from '@/components/landing/services-section'
 import { TestimonialSection } from '@/components/landing/testimonial-section'
 
 export const Route = createFileRoute('/')({
+  beforeLoad: async ({ location }) => redirectIfUnonboardedBeforeLoad({ location }),
   loader: async () => await getLandingData(),
   component: LandingPage,
   pendingComponent: LandingSkeleton,

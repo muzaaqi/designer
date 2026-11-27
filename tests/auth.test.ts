@@ -1,6 +1,17 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createElement } from 'react'
+import type { ReactElement } from 'react'
 import { describe, expect, it } from 'bun:test'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { RouterContextProvider } from '@tanstack/react-router'
+import { getRouter } from '@/router'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import {
+  AppBottomNavigation,
+  AppShell,
+} from '@/components/layout/app-shell'
+import { AppNavbar } from '@/components/layout/app-navbar'
 import {
   APP_NAV_ITEMS_CLIENT,
   APP_NAV_ITEMS_DESIGNER,
@@ -355,5 +366,136 @@ describe('Task 2: Session Guards, Presence & Onboarding Logic', () => {
       'completeOnboardingFn',
       'getSessionUserFn',
     ])
+  })
+})
+
+function renderWithAppRouter(node: ReactElement): string {
+  return renderToStaticMarkup(
+    createElement(RouterContextProvider, {
+      router: getRouter(),
+      children: createElement(TooltipProvider, {
+        children: node,
+      }),
+    }),
+  )
+}
+
+describe('Task 3: Unified App Navigation Shell & Landing Flow', () => {
+  const clientUser = {
+    id: 'cli-1',
+    name: 'Dina',
+    email: 'dina@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+
+  const designerUser = {
+    id: 'des-1',
+    name: 'Raka Studio',
+    email: 'raka@example.com',
+    image: null,
+    role: 'designer' as const,
+  }
+
+  it('renders AppNavbar with role-specific 1-word items and zero hamburger drawer', () => {
+    const clientHtml = renderWithAppRouter(
+      createElement(AppNavbar, {
+        user: clientUser,
+        pathname: '/explore',
+      }),
+    )
+    expect(clientHtml).toContain('Beranda')
+    expect(clientHtml).toContain('Cari')
+    expect(clientHtml).toContain('Pesanan')
+    expect(clientHtml).toContain('Profil')
+    expect(clientHtml).toContain('md:flex')
+    expect(clientHtml).not.toContain('Favorit')
+    expect(clientHtml).not.toContain('SheetContent')
+
+    const designerHtml = renderWithAppRouter(
+      createElement(AppNavbar, {
+        user: designerUser,
+        pathname: '/orders',
+      }),
+    )
+    expect(designerHtml).toContain('Beranda')
+    expect(designerHtml).toContain('Pesanan')
+    expect(designerHtml).toContain('Profil')
+    expect(designerHtml).not.toContain('>Cari<')
+    expect(designerHtml).not.toContain('/explore')
+    expect(designerHtml).not.toContain('Favorit')
+  })
+
+  it('mounts AppBottomNavigation only on top-level app screens and omits it on landing and focus routes', () => {
+    const clientExploreHtml = renderWithAppRouter(
+      createElement(AppBottomNavigation, {
+        role: 'client',
+        pathname: '/explore',
+      }),
+    )
+    expect(clientExploreHtml).toContain('md:hidden')
+    expect(clientExploreHtml).toContain('Beranda')
+    expect(clientExploreHtml).toContain('Cari')
+    expect(clientExploreHtml).toContain('Pesanan')
+    expect(clientExploreHtml).toContain('Profil')
+
+    const designerOrdersHtml = renderWithAppRouter(
+      createElement(AppBottomNavigation, {
+        role: 'designer',
+        pathname: '/orders',
+      }),
+    )
+    expect(designerOrdersHtml).toContain('Beranda')
+    expect(designerOrdersHtml).toContain('Pesanan')
+    expect(designerOrdersHtml).toContain('Profil')
+    expect(designerOrdersHtml).not.toContain('Cari')
+
+    const suppressedPaths = [
+      '/',
+      '/onboarding',
+      '/designers/des-1',
+      '/apply/des-1',
+      '/orders/ord-1',
+      '/orders/ord-1/payment',
+    ]
+    for (const path of suppressedPaths) {
+      const html = renderWithAppRouter(
+        createElement(AppBottomNavigation, {
+          role: 'client',
+          pathname: path,
+        }),
+      )
+      expect(html).toBe('')
+    }
+  })
+
+  it('enforces max-w-7xl vs max-w-4xl container geometry in AppShell and onboarding guard on landing route', () => {
+    const wideHtml = renderWithAppRouter(
+      createElement(AppShell, {
+        user: clientUser,
+        pathname: '/explore',
+        maxWidth: 'wide',
+        children: createElement('div', null, 'Explore Content'),
+      }),
+    )
+    expect(wideHtml).toContain('max-w-7xl')
+    expect(wideHtml).toContain('data-slot="bottom-navigation"')
+
+    const focusedHtml = renderWithAppRouter(
+      createElement(AppShell, {
+        user: { ...clientUser, role: null },
+        pathname: '/onboarding',
+        maxWidth: 'focused',
+        children: createElement('div', null, 'Onboarding Content'),
+      }),
+    )
+    expect(focusedHtml).toContain('max-w-4xl')
+    expect(focusedHtml).not.toContain('data-slot="bottom-navigation"')
+
+    const indexSource = readFileSync(
+      join(process.cwd(), 'src/routes/index.tsx'),
+      'utf8',
+    )
+    expect(indexSource).toContain('redirectIfUnonboardedBeforeLoad')
   })
 })
