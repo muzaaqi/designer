@@ -1,5 +1,19 @@
-import { pgTable, text, timestamp, boolean, integer, numeric } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import {
+  pgTable,
+  text,
+  timestamp,
+  boolean,
+  integer,
+  numeric,
+  index,
+  uniqueIndex,
+  check,
+} from 'drizzle-orm/pg-core'
+import type { OfferStatus, OrderStatus } from '../../../lib/schema/domain.ts'
 import { user } from './auth.ts'
+
+export type { OfferStatus, OrderStatus }
 
 export const briefs = pgTable('briefs', {
   id: text('id')
@@ -8,12 +22,12 @@ export const briefs = pgTable('briefs', {
   clientId: text('client_id')
     .notNull()
     .references(() => user.id),
-  roomCategory: text('room_category').notNull(), // bedroom, bathroom, kitchen, living room, home office, corridor, balcony
+  roomCategory: text('room_category').notNull(),
   lengthM: numeric('length_m', { precision: 5, scale: 2 }).notNull(),
   widthM: numeric('width_m', { precision: 5, scale: 2 }).notNull(),
   ceilingHeightM: numeric('ceiling_height_m', { precision: 5, scale: 2 }).notNull(),
-  floorAreaM2: numeric('floor_area_m2', { precision: 6, scale: 2 }).notNull(),
-  roomPhotos: text('room_photos').array().notNull(), // Min 2 photos
+  floorAreaM2: numeric('floor_area_m', { precision: 6, scale: 2 }).notNull(),
+  roomPhotos: text('room_photos').array().notNull(),
   sketchUrl: text('sketch_url'),
   stylePreference: text('style_preference').notNull(),
   budgetMin: integer('budget_min'),
@@ -23,82 +37,110 @@ export const briefs = pgTable('briefs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
 
-export type OrderStatus =
-  | 'applied'
-  | 'offered'
-  | 'declined'
-  | 'awaiting_payment'
-  | 'consultation'
-  | 'in_progress'
-  | 'delivered'
-  | 'revision_requested'
-  | 'completed'
-  | 'expired'
-  | 'cancelled'
-  | 'payment_expired'
+export const orders = pgTable(
+  'orders',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    briefId: text('brief_id')
+      .notNull()
+      .references(() => briefs.id),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => user.id),
+    designerId: text('designer_id')
+      .notNull()
+      .references(() => user.id),
+    status: text('status')
+      .$type<OrderStatus>()
+      .default('applied')
+      .notNull(),
+    declineReason: text('decline_reason'),
+    activeOfferId: text('active_offer_id'),
+    workStartedAt: timestamp('work_started_at'),
+    deadlineAt: timestamp('deadline_at'),
+    completedAt: timestamp('completed_at'),
+    revisionsUsed: integer('revisions_used').default(0).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('orders_client_idx').on(table.clientId, table.createdAt),
+    index('orders_designer_status_idx').on(table.designerId, table.status),
+  ],
+)
 
-export const orders = pgTable('orders', {
-  id: text('id')
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  briefId: text('brief_id')
-    .notNull()
-    .references(() => briefs.id),
-  clientId: text('client_id')
-    .notNull()
-    .references(() => user.id),
-  designerId: text('designer_id')
-    .notNull()
-    .references(() => user.id),
-  status: text('status')
-    .$type<OrderStatus>()
-    .default('applied')
-    .notNull(),
-  activeOfferId: text('active_offer_id'),
-  workStartedAt: timestamp('work_started_at'),
-  deadlineAt: timestamp('deadline_at'),
-  completedAt: timestamp('completed_at'),
-  revisionsUsed: integer('revisions_used').default(0).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+export const offers = pgTable(
+  'offers',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    designerId: text('designer_id')
+      .notNull()
+      .references(() => user.id),
+    price: integer('price').notNull(), // Whole rupiah > 0
+    durationDays: integer('duration_days').notNull(),
+    deliverables: text('deliverables').array().notNull(),
+    maxRevisions: integer('max_revisions'),
+    status: text('status')
+      .$type<OfferStatus>()
+      .default('pending')
+      .notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('offers_order_idx').on(table.orderId)],
+)
 
-export type OfferStatus = 'pending' | 'accepted' | 'declined' | 'superseded' | 'expired'
+export const deliveries = pgTable(
+  'deliveries',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    versionNumber: integer('version_number').notNull(),
+    versionLabel: text('version_label').notNull(),
+    previewUrls: text('preview_urls').array().notNull(),
+    finalFileKeys: text('final_file_keys').array().default([]).notNull(),
+    designerNotes: text('designer_notes'),
+    isFinalApproved: boolean('is_final_approved').default(false).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('deliveries_order_version_idx').on(table.orderId, table.versionNumber),
+  ],
+)
 
-export const offers = pgTable('offers', {
-  id: text('id')
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  orderId: text('order_id')
-    .notNull()
-    .references(() => orders.id, { onDelete: 'cascade' }),
-  designerId: text('designer_id')
-    .notNull()
-    .references(() => user.id),
-  price: integer('price').notNull(), // Whole rupiah > 0
-  durationDays: integer('duration_days').notNull(),
-  deliverables: text('deliverables').array().notNull(), // e.g. ['2D layout', '3D renders', 'technical drawings']
-  maxRevisions: integer('max_revisions'), // Optional limit
-  status: text('status')
-    .$type<OfferStatus>()
-    .default('pending')
-    .notNull(),
-  expiresAt: timestamp('expires_at').notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-})
-
-export const deliveries = pgTable('deliveries', {
-  id: text('id')
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  orderId: text('order_id')
-    .notNull()
-    .references(() => orders.id, { onDelete: 'cascade' }),
-  versionNumber: integer('version_number').notNull(), // 1, 2, 3...
-  versionLabel: text('version_label').notNull(), // 'v1', 'v2', 'Final'
-  previewUrls: text('preview_urls').array().notNull(), // Compressed WebP previews
-  finalFileKeys: text('final_file_keys').array().default([]).notNull(), // R2 object keys for uncompressed files
-  designerNotes: text('designer_notes'),
-  isFinalApproved: boolean('is_final_approved').default(false).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+export const reviews = pgTable(
+  'reviews',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    designerId: text('designer_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    rating: integer('rating').notNull(),
+    comment: text('comment'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('reviews_order_uidx').on(table.orderId),
+    index('reviews_designer_idx').on(table.designerId),
+    check('reviews_rating_range', sql`${table.rating} >= 1 AND ${table.rating} <= 5`),
+  ],
+)
