@@ -1,16 +1,10 @@
 import { z } from 'zod'
+import { roomCategorySchema } from './domain'
+import type { RoomCategory } from './domain'
 
-export const roomCategorySlugSchema = z.enum([
-  'bedroom',
-  'bathroom',
-  'kitchen',
-  'living_room',
-  'home_office',
-  'corridor',
-  'balcony',
-])
+export const roomCategorySlugSchema = roomCategorySchema
 
-export type RoomCategorySlug = z.infer<typeof roomCategorySlugSchema>
+export type RoomCategorySlug = RoomCategory
 
 export const roomCategoryItemSchema = z.object({
   slug: roomCategorySlugSchema,

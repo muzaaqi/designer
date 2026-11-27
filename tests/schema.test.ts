@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'bun:test'
+import {
+  ORDER_STATUSES,
+  MESSAGE_TYPES,
+  chatMessageInputSchema,
+  designerProfileInputSchema,
+  favoriteToggleSchema,
+  orderStatusSchema,
+  portfolioItemInputSchema,
+  reviewInputSchema,
+} from '@/lib/schema/domain'
+
+describe('Task 1: Isomorphic Domain Schemas', () => {
+  it('exposes all 13 PRD order lifecycle statuses including rejected', () => {
+    expect(ORDER_STATUSES).toEqual([
+      'applied',
+      'offered',
+      'declined',
+      'rejected',
+      'awaiting_payment',
+      'consultation',
+      'in_progress',
+      'delivered',
+      'revision_requested',
+      'completed',
+      'expired',
+      'cancelled',
+      'payment_expired',
+    ])
+    expect(orderStatusSchema.safeParse('rejected').success).toBe(true)
+    expect(orderStatusSchema.safeParse('unknown').success).toBe(false)
+  })
+
+  it('validates review ratings strictly within integer 1..5', () => {
+    expect(
+      reviewInputSchema.safeParse({
+        orderId: 'ord-1',
+        rating: 5,
+        comment: 'Desain ruang kerja rapi dan sesuai ukuran.',
+      }).success,
+    ).toBe(true)
+    expect(reviewInputSchema.safeParse({ orderId: 'ord-1', rating: 0 }).success).toBe(false)
+    expect(reviewInputSchema.safeParse({ orderId: 'ord-1', rating: 6 }).success).toBe(false)
+    expect(reviewInputSchema.safeParse({ orderId: 'ord-1', rating: 4.5 }).success).toBe(false)
+  })
+
+  it('validates portfolio completionYear bounds and optional city', () => {
+    expect(
+      designerProfileInputSchema.safeParse({
+        bio: 'Fokus hunian tropis modern.',
+        city: 'Bandung',
+        startingPrice: 2500000,
+        styles: ['Japandi'],
+        roomTypes: ['bedroom'],
+      }).success,
+    ).toBe(true)
+
+    expect(
+      portfolioItemInputSchema.safeParse({
+        title: 'Kamar Tidur Utama',
+        imageUrl: 'https://example.com/room.webp',
+        category: 'bedroom',
+        completionYear: 2025,
+      }).success,
+    ).toBe(true)
+    expect(
+      portfolioItemInputSchema.safeParse({
+        title: 'Tahun Invalid',
+        imageUrl: 'https://example.com/room.webp',
+        category: 'bedroom',
+        completionYear: 1800,
+      }).success,
+    ).toBe(false)
+    expect(
+      portfolioItemInputSchema.safeParse({
+        title: 'Tahun Masa Depan',
+        imageUrl: 'https://example.com/room.webp',
+        category: 'bedroom',
+        completionYear: 2099,
+      }).success,
+    ).toBe(false)
+  })
+
+  it('requires positive R2 metadata for chat image/file messages while permitting plain text', () => {
+    expect(MESSAGE_TYPES).toContain('file')
+    expect(
+      chatMessageInputSchema.safeParse({
+        orderId: 'ord-1',
+        messageType: 'text',
+        content: 'Boleh kirim denah ukuran kamar?',
+      }).success,
+    ).toBe(true)
+    expect(
+      chatMessageInputSchema.safeParse({
+        orderId: 'ord-1',
+        messageType: 'file',
+        content: 'Terlampir denah PDF.',
+        attachmentKey: 'orders/ord-1/chat/denah.pdf',
+        attachmentName: 'denah.pdf',
+        attachmentMime: 'application/pdf',
+        attachmentSize: 245760,
+      }).success,
+    ).toBe(true)
+    expect(
+      chatMessageInputSchema.safeParse({
+        orderId: 'ord-1',
+        messageType: 'file',
+        content: 'File rusak',
+        attachmentKey: '',
+        attachmentSize: 0,
+      }).success,
+    ).toBe(false)
+    expect(favoriteToggleSchema.safeParse({ portfolioItemId: 'port-1' }).success).toBe(true)
+  })
+})
