@@ -26,7 +26,7 @@ export const briefs = pgTable('briefs', {
   lengthM: numeric('length_m', { precision: 5, scale: 2 }).notNull(),
   widthM: numeric('width_m', { precision: 5, scale: 2 }).notNull(),
   ceilingHeightM: numeric('ceiling_height_m', { precision: 5, scale: 2 }).notNull(),
-  floorAreaM2: numeric('floor_area_m', { precision: 6, scale: 2 }).notNull(),
+  floorAreaM2: numeric('floor_area_m2', { precision: 6, scale: 2 }).notNull(),
   roomPhotos: text('room_photos').array().notNull(),
   sketchUrl: text('sketch_url'),
   stylePreference: text('style_preference').notNull(),

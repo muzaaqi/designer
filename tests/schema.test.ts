@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'bun:test'
 import { getTableColumns, getTableName } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/pg-core'
@@ -12,6 +14,7 @@ import {
   reviewInputSchema,
 } from '@/lib/schema/domain'
 import {
+  briefs,
   designerProfiles,
   favorites,
   messages,
@@ -142,6 +145,9 @@ describe('Task 2: Modular Drizzle Schemas & Constraints', () => {
   })
 
   it('adds declineReason, reviews table with unique order index and 1..5 check, and message R2/readAt columns', () => {
+    const briefCols = getTableColumns(briefs)
+    expect(briefCols.floorAreaM2.name).toBe('floor_area_m2')
+
     const orderCols = getTableColumns(orders)
     expect(orderCols.declineReason.name).toBe('decline_reason')
 
@@ -163,5 +169,24 @@ describe('Task 2: Modular Drizzle Schemas & Constraints', () => {
     expect(
       msgConfig.checks.some((c) => c.name === 'messages_attachment_size_positive'),
     ).toBe(true)
+  })
+})
+
+describe('Task 3: Generated Migration Integrity', () => {
+  it('generates migration SQL containing favorites, reviews, and altered columns', () => {
+    const drizzleDir = join(process.cwd(), 'drizzle')
+    const sqlFiles = readdirSync(drizzleDir).filter((f) => f.endsWith('.sql')).sort()
+    expect(sqlFiles.length).toBeGreaterThanOrEqual(2)
+    const latestSql = readFileSync(join(drizzleDir, sqlFiles[sqlFiles.length - 1]!), 'utf8')
+
+    expect(latestSql).toContain('CREATE TABLE "favorites"')
+    expect(latestSql).toContain('CREATE TABLE "reviews"')
+    expect(latestSql).toContain('"city"')
+    expect(latestSql).toContain('"last_seen_at"')
+    expect(latestSql).toContain('"completion_year"')
+    expect(latestSql).toContain('"decline_reason"')
+    expect(latestSql).toContain('"attachment_key"')
+    expect(latestSql).toContain('"read_at"')
+    expect(latestSql).toContain('reviews_rating_range')
   })
 })
