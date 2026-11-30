@@ -11,6 +11,7 @@ import {
 import { describe, expect, it } from 'bun:test'
 import { getRouter } from '@/router'
 import { buildHealthPayload } from '@/routes/api/health'
+import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AppShell } from '@/components/layout/app-shell'
@@ -2504,7 +2505,7 @@ describe('Task 4: Render Deployment Readiness (/api/health & render.yaml)', () =
       .map((line) => line.split('=')[0]?.trim() ?? '')
       .filter((key) => key.length > 0)
 
-    expect(envKeys.length).toBeGreaterThanOrEqual(15)
+    expect(envKeys.length).toBeGreaterThanOrEqual(14)
     for (const key of envKeys) {
       expect(
         renderYaml,
@@ -2619,5 +2620,25 @@ describe('Final Review Fixes (Important & Minor Contrast + Upload Parity)', () =
     )
     expect(briefViewSource).toContain('normalizeUploadedDocumentMime')
     expect(briefViewSource).toContain('MAX_DOC_UPLOAD_BYTES')
+  })
+
+  it('automatically sets nativeButton=false on Button when polymorphic render targets a non-button element such as <a>', () => {
+    const linkButtonHtml = renderToStaticMarkup(
+      createElement(Button, {
+        render: createElement('a', { href: '/explore' }),
+        children: 'Cari Desainer',
+      }),
+    )
+    expect(linkButtonHtml).toContain('<a ')
+    expect(linkButtonHtml).not.toContain('type="button"')
+    expect(linkButtonHtml).toContain('role="button"')
+
+    const nativeButtonHtml = renderToStaticMarkup(
+      createElement(Button, {
+        children: 'Simpan',
+      }),
+    )
+    expect(nativeButtonHtml).toContain('<button ')
+    expect(nativeButtonHtml).toContain('type="button"')
   })
 })

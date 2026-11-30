@@ -22,7 +22,7 @@
 - [x] Perbarui `src/server/db/schema/orders.ts`: tambah status `'rejected'` pada `OrderStatus`, kolom opsional `declineReason` pada `orders`, dan buat tabel `reviews` (`orderId`, `clientId`, `designerId`, `rating` 1–5, `comment`)
 - [x] Perbarui `src/server/db/schema/chat.ts`: tambah `messageType` `'file'`, metadata lampiran R2 (`attachmentKey`, `attachmentName`, `attachmentMime`, `attachmentSize`), serta kolom `readAt` (*read receipts*)
 - [x] Generate migrasi Drizzle (`bun run db:generate` menghasilkan `drizzle/0001_misty_sway.sql` & `drizzle/0002_eager_silver_surfer.sql`)
-- [ ] Terapkan migrasi & jalankan seed ke database Neon setelah `DATABASE_URL` live diisi di `.env.local` (`bun run db:migrate && bun run db:seed`)
+- [x] Terapkan migrasi & jalankan seed ke database Neon setelah `DATABASE_URL` live diisi di `.env.local` (`bun run db:migrate && bun run db:seed`)
 - [x] Lengkapi `.env.example` dengan seluruh variabel yang dipakai `src/server/env.ts` (Better Auth, Google OAuth, DOKU sandbox, Cloudflare R2, Neon)
 - [x] Buat script seed data contoh (`src/server/db/seed.ts` + `bun run db:seed`) untuk pengujian lokal
 - [x] Tambah unit test skema & jalankan quality gate (`tests/schema.test.ts`)

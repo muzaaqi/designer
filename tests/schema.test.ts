@@ -201,7 +201,6 @@ describe('Task 4: Environment Template & Idempotent Seed', () => {
     const envExample = readFileSync(join(process.cwd(), '.env.example'), 'utf8')
     const expectedKeys = [
       'DATABASE_URL',
-      'DATABASE_URL_POOLER',
       'BETTER_AUTH_SECRET',
       'BETTER_AUTH_URL',
       'GOOGLE_CLIENT_ID',

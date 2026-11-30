@@ -1,3 +1,4 @@
+import { isValidElement } from "react"
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva } from "class-variance-authority"
 import type { VariantProps } from "class-variance-authority"
@@ -58,11 +59,19 @@ function Button({
   variant = "default",
   size = "default",
   shape = "default",
+  nativeButton,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  const resolvedNativeButton =
+    nativeButton ??
+    (isValidElement(props.render) && props.render.type !== "button"
+      ? false
+      : undefined)
+
   return (
     <ButtonPrimitive
       data-slot="button"
+      nativeButton={resolvedNativeButton}
       className={cn(buttonVariants({ variant, size, shape, className }))}
       {...props}
     />
