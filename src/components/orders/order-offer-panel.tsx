@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import {
   AlertCircleIcon,
@@ -127,9 +127,32 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
       : '',
   )
   const [declineOpen, setDeclineOpen] = useState(false)
+  const [rejectOpen, setRejectOpen] = useState(false)
+  const [cancelOpen, setCancelOpen] = useState(false)
   const [declineReason, setDeclineReason] = useState('')
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setPriceText(activeOffer ? String(activeOffer.price) : '')
+    setDurationText(activeOffer ? String(activeOffer.durationDays) : '14')
+    setDeliverables(
+      activeOffer && activeOffer.deliverables.length > 0
+        ? [...activeOffer.deliverables]
+        : ['Denah Layout 2D', 'Render 3D Utama'],
+    )
+    setMaxRevisionsText(
+      activeOffer?.maxRevisions !== null &&
+        activeOffer?.maxRevisions !== undefined
+        ? String(activeOffer.maxRevisions)
+        : '',
+    )
+    setDeclineReason('')
+    setActionError(null)
+    setDeclineOpen(false)
+    setRejectOpen(false)
+    setCancelOpen(false)
+  }, [data.order.id, activeOffer])
 
   const runAction = async (label: string, fn: () => Promise<void>) => {
     if (busyAction) return
@@ -139,6 +162,9 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
       await fn()
       onMutated()
     } catch (err) {
+      setDeclineOpen(false)
+      setRejectOpen(false)
+      setCancelOpen(false)
       setActionError(
         err instanceof Error
           ? err.message
@@ -223,12 +249,14 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
       await rejectOfferFn({
         data: { orderId: data.order.id, offerId: activeOffer.id },
       })
+      setRejectOpen(false)
     })
   }
 
   const handleCancelOrder = () => {
     void runAction('cancelOrder', async () => {
       await cancelOrderFn({ data: { orderId: data.order.id } })
+      setCancelOpen(false)
     })
   }
 
@@ -377,7 +405,7 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
                   Terima &amp; Bayar
                 </Button>
 
-                <AlertDialog>
+                <AlertDialog open={rejectOpen} onOpenChange={setRejectOpen}>
                   <AlertDialogTrigger
                     render={
                       <Button
@@ -401,11 +429,20 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Kembali</AlertDialogCancel>
+                      <AlertDialogCancel disabled={busyAction !== null}>
+                        Kembali
+                      </AlertDialogCancel>
                       <AlertDialogAction
                         variant="destructive"
+                        disabled={busyAction !== null}
                         onClick={handleRejectOffer}
                       >
+                        {busyAction === 'rejectOffer' ? (
+                          <LoaderCircleIcon
+                            data-icon="inline-start"
+                            className="animate-spin"
+                          />
+                        ) : null}
                         Ya, Tolak Penawaran
                       </AlertDialogAction>
                     </AlertDialogFooter>
@@ -443,7 +480,7 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
 
           {canClientCancel && (
             <div className="flex justify-end border-t border-border pt-3">
-              <AlertDialog>
+              <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
                 <AlertDialogTrigger
                   render={
                     <Button
@@ -465,11 +502,20 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>Batal</AlertDialogCancel>
+                    <AlertDialogCancel disabled={busyAction !== null}>
+                      Batal
+                    </AlertDialogCancel>
                     <AlertDialogAction
                       variant="destructive"
+                      disabled={busyAction !== null}
                       onClick={handleCancelOrder}
                     >
+                      {busyAction === 'cancelOrder' ? (
+                        <LoaderCircleIcon
+                          data-icon="inline-start"
+                          className="animate-spin"
+                        />
+                      ) : null}
                       Ya, Batalkan Pesanan
                     </AlertDialogAction>
                   </AlertDialogFooter>
@@ -507,7 +553,7 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
                       type="number"
                       min={1}
                       max={MAX_OFFER_PRICE_IDR}
-                      step={50000}
+                      step={1}
                       value={priceText}
                       onChange={(event) => setPriceText(event.target.value)}
                       placeholder="4500000"

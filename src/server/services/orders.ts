@@ -315,32 +315,35 @@ async function markOrdersExpiredInDb(
   if (targets.length === 0) {
     return
   }
-  const orderIds = Array.from(new Set(targets.map((item) => item.orderId)))
-  const offerIds = targets
-    .map((item) => item.offerId)
-    .filter((id): id is string => Boolean(id))
 
   await db.transaction(async (tx) => {
-    await tx
-      .update(orders)
-      .set({ status: 'expired', updatedAt: now })
-      .where(
-        and(
-          inArray(orders.id, orderIds),
-          inArray(orders.status, ['applied', 'offered']),
-        ),
-      )
-
-    if (offerIds.length > 0) {
-      await tx
-        .update(offers)
-        .set({ status: 'expired' })
-        .where(
-          and(
-            inArray(offers.id, offerIds),
-            eq(offers.status, 'pending'),
-          ),
-        )
+    for (const target of targets) {
+      if (target.offerId) {
+        await tx
+          .update(orders)
+          .set({ status: 'expired', updatedAt: now })
+          .where(
+            and(
+              eq(orders.id, target.orderId),
+              eq(orders.status, 'offered'),
+              eq(orders.activeOfferId, target.offerId),
+            ),
+          )
+        await tx
+          .update(offers)
+          .set({ status: 'expired' })
+          .where(and(eq(offers.id, target.offerId), eq(offers.status, 'pending')))
+      } else {
+        await tx
+          .update(orders)
+          .set({ status: 'expired', updatedAt: now })
+          .where(
+            and(
+              eq(orders.id, target.orderId),
+              eq(orders.status, 'applied'),
+            ),
+          )
+      }
     }
   })
 }
@@ -367,14 +370,19 @@ async function loadHubSnapshotFromDb(viewer: SessionUser): Promise<HubSnapshot> 
 
   const ledgerRows =
     viewer.role === 'designer'
-      ? await db
-          .select({
-            entryType: ledgerEntries.entryType,
-            amount: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)::int`,
-          })
-          .from(ledgerEntries)
-          .where(eq(ledgerEntries.designerId, viewer.id))
-          .groupBy(ledgerEntries.entryType)
+      ? (
+          await db
+            .select({
+              entryType: ledgerEntries.entryType,
+              amount: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)::double precision`,
+            })
+            .from(ledgerEntries)
+            .where(eq(ledgerEntries.designerId, viewer.id))
+            .groupBy(ledgerEntries.entryType)
+        ).map((row) => ({
+          entryType: row.entryType,
+          amount: Number(row.amount) || 0,
+        }))
       : []
 
   if (orderRows.length === 0) {
@@ -648,9 +656,9 @@ export async function getOrdersHubLogic(
     })
   }
 
+  const now = (deps?.now ?? (() => new Date()))()
   const loadSnapshot = deps?.loadHubSnapshot ?? loadHubSnapshotFromDb
   const markExpired = deps?.markOrdersExpired ?? markOrdersExpiredInDb
-  const now = (deps?.now ?? (() => new Date()))()
 
   const snapshot = await loadSnapshot(verified)
   const expiredTargets: ExpiredOrderTarget[] = []
@@ -759,6 +767,7 @@ export async function getOrderDetailLogic(
     return null
   }
 
+  const now = (deps?.now ?? (() => new Date()))()
   const loadSnapshot = deps?.loadDetailSnapshot ?? loadDetailSnapshotFromDb
   const snapshot = await loadSnapshot(parsedParam.data.orderId)
   if (!snapshot) {
@@ -776,7 +785,6 @@ export async function getOrderDetailLogic(
     )
   }
 
-  const now = (deps?.now ?? (() => new Date()))()
   const activeOfferRow = snapshot.order.activeOfferId
     ? (snapshot.offers.find(
         (offer) => offer.id === snapshot.order.activeOfferId,

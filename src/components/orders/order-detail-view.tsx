@@ -96,6 +96,7 @@ export function OrderDetailView({
         <OrderTimeline data={data} />
 
         <OrderOfferPanel
+          key={data.order.id}
           data={data}
           onMutated={() => {
             void router.invalidate()

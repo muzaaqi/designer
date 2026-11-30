@@ -948,10 +948,10 @@ describe('Task 3: /orders Unified Hub UI & Route', () => {
     expect(errorHtml).toContain('Coba Lagi')
 
     const routeSource = readFileSync(
-      resolve(process.cwd(), 'src/routes/orders.tsx'),
+      resolve(process.cwd(), 'src/routes/orders.index.tsx'),
       'utf8',
     )
-    expect(routeSource).toContain("createFileRoute('/orders')")
+    expect(routeSource).toContain("createFileRoute('/orders/')")
     expect(routeSource).toContain('requireAuthBeforeLoad')
     expect(routeSource).toContain('getOrdersHubFn')
     expect(routeSource).toContain('pendingComponent: OrdersSkeleton')
@@ -1207,6 +1207,116 @@ describe('Task 5: /orders/$orderId Route Integration', () => {
     expect(routeSource).toContain('errorComponent: OrderDetailErrorBoundary')
   })
 })
+
+describe('Final Review Fixes (Critical & Important Findings)', () => {
+  test('uses /orders/ index route so /orders/$orderId attaches to __root__ and is not swallowed by /orders layout', () => {
+    const indexRouteSource = readFileSync(
+      resolve(process.cwd(), 'src/routes/orders.index.tsx'),
+      'utf8',
+    )
+    expect(indexRouteSource).toContain("createFileRoute('/orders/')")
+
+    const router = getRouter()
+    const detailMatches = router.matchRoutes('/orders/ord-1')
+    const routeIds = detailMatches.map((m) => m.routeId)
+    expect(routeIds).toEqual(['__root__', '/orders/$orderId'])
+  })
+
+  test('allows arbitrary whole-Rupiah offer prices by using step=1 with min=1', async () => {
+    const { OrderOfferPanel } = await import(
+      '@/components/orders/order-offer-panel'
+    )
+    const html = renderOrdersWithRouter(
+      createElement(OrderOfferPanel, {
+        onMutated: () => {},
+        data: {
+          role: 'designer',
+          effectiveStatus: 'applied',
+          appliedExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+          unreadCount: 0,
+          order: {
+            id: 'ord-1',
+            briefId: 'brief-1',
+            clientId: 'cli-1',
+            clientName: 'Sinta Client',
+            clientAvatarUrl: null,
+            designerId: 'des-user-1',
+            designerProfileId: 'des-prof-1',
+            designerName: 'Nadia Studio',
+            designerAvatarUrl: null,
+            designerLastSeenAt: null,
+            status: 'applied',
+            declineReason: null,
+            activeOfferId: null,
+            workStartedAt: null,
+            deadlineAt: null,
+            completedAt: null,
+            revisionsUsed: 0,
+            createdAt: '2026-11-30T08:00:00.000Z',
+            updatedAt: '2026-11-30T08:00:00.000Z',
+          },
+          brief: {
+            id: 'brief-1',
+            roomCategory: 'bedroom',
+            lengthM: 3.5,
+            widthM: 4.2,
+            ceilingHeightM: 3.0,
+            floorAreaM2: 14.7,
+            roomPhotoKeys: ['briefs/cli-1/p1.webp', 'briefs/cli-1/p2.webp'],
+            signedPhotoUrls: [],
+            sketchKey: null,
+            signedSketchUrl: null,
+            stylePreference: 'Japandi',
+            budgetMin: null,
+            budgetMax: null,
+            constraintsNotes: null,
+            inspirationUrls: [],
+            createdAt: '2026-11-30T08:00:00.000Z',
+          },
+          offers: [],
+          activeOffer: null,
+          messagesPreview: [],
+        },
+      }),
+    )
+
+    expect(html).toContain('id="offer-price-input"')
+    expect(html).toContain('min="1"')
+    expect(html).toContain('step="1"')
+    expect(html).not.toContain('step="50000"')
+  })
+
+  test('guards modal close/loading states and resets OrderOfferPanel state across orders or superseded offers', () => {
+    const offerPanelSource = readFileSync(
+      resolve(process.cwd(), 'src/components/orders/order-offer-panel.tsx'),
+      'utf8',
+    )
+    expect(offerPanelSource).toContain('rejectOpen')
+    expect(offerPanelSource).toContain('cancelOpen')
+    expect(offerPanelSource).toContain('setRejectOpen(false)')
+    expect(offerPanelSource).toContain('setCancelOpen(false)')
+    expect(offerPanelSource).toContain('useEffect')
+
+    const detailViewSource = readFileSync(
+      resolve(process.cwd(), 'src/components/orders/order-detail-view.tsx'),
+      'utf8',
+    )
+    expect(detailViewSource).toContain('key={data.order.id}')
+  })
+
+  test('uses non-overflowing SQL sum cast for ledger aggregation and scopes lazy expiry safely', () => {
+    const ordersServiceSource = readFileSync(
+      resolve(process.cwd(), 'src/server/services/orders.ts'),
+      'utf8',
+    )
+    expect(ordersServiceSource).not.toContain(
+      'sum(${ledgerEntries.amount}), 0)::int',
+    )
+    expect(ordersServiceSource).toContain('double precision')
+    expect(ordersServiceSource).toContain('eq(orders.activeOfferId')
+  })
+})
+
 
 
 

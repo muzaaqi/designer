@@ -5,7 +5,7 @@ import { OrdersErrorBoundary } from '@/components/orders/orders-error-boundary'
 import { OrdersHubView } from '@/components/orders/orders-hub-view'
 import { OrdersSkeleton } from '@/components/orders/orders-skeleton'
 
-export const Route = createFileRoute('/orders')({
+export const Route = createFileRoute('/orders/')({
   beforeLoad: async ({ location }) =>
     requireAuthBeforeLoad({
       location,
