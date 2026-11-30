@@ -43,7 +43,7 @@ body {
   --secondary: oklch(0.925 0.021 79.1); /* #eee5d7 Linen / Beige Light */
   --secondary-foreground: oklch(0.287 0.035 258.9); /* Navy text on secondary */
   --muted: oklch(0.938 0.012 84.6); /* #eeeae2 Warm Putty / Stone surface */
-  --muted-foreground: oklch(0.569 0.005 89.9); /* #777777 Warm Stone Gray */
+  --muted-foreground: oklch(0.490 0.010 85.0); /* Accessible Warm Stone Gray */
   --accent: oklch(0.925 0.021 79.1); /* #eee5d7 Warm hover surface */
   --accent-foreground: oklch(0.287 0.035 258.9);
   --destructive: oklch(0.585 0.195 28.5); /* Crimson / Terracotta-Red */
@@ -62,7 +62,7 @@ body {
   --beige-foreground: oklch(0.287 0.035 258.9);
   --beige-light: oklch(0.925 0.021 79.1); /* #eee5d7 */
   --surface-warm: oklch(0.938 0.012 84.6); /* #eeeae2 Process Section Canvas */
-  --terracotta: oklch(0.636 0.092 52.7); /* #b77b55 Warm Burnt Terracotta Accent */
+  --terracotta: oklch(0.515 0.110 50.0); /* Accessible Warm Burnt Terracotta Accent */
   --terracotta-foreground: oklch(1 0 0);
 
   /* Status Tokens */
