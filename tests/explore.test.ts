@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { SessionUser } from '@/lib/schema/auth'
 import {
   EXPLORE_PRICE_RANGES,
   EXPLORE_RATING_OPTIONS,
@@ -250,3 +253,304 @@ describe('Task 1: Isomorphic Explore Search/Filter Schemas & Pure Match Helpers'
     }
   })
 })
+
+describe('Task 2: Explore Services, Real Rating Aggregation & Favorites Access', () => {
+  const clientUser: SessionUser = {
+    id: 'user-client-1',
+    name: 'Sinta Client',
+    email: 'sinta@example.com',
+    image: null,
+    role: 'client',
+  }
+
+  const designerUser: SessionUser = {
+    id: 'user-des-1',
+    name: 'Nadia Kusuma Studio',
+    email: 'nadia@example.com',
+    image: null,
+    role: 'designer',
+  }
+
+  test('getExploreDesignersLogic computes verified ratings from review stats, resolves cover fallback, and filters properly', async () => {
+    const { getExploreDesignersLogic } = await import('@/server/services/explore')
+
+    const snapshot = {
+      designers: [
+        {
+          id: 'des-1',
+          userId: 'user-des-1',
+          name: 'Nadia Kusuma Studio',
+          avatarUrl: null,
+          bio: 'Desainer Japandi Bandung',
+          city: 'Bandung',
+          startingPrice: 2_500_000,
+          styles: ['Japandi', 'Warm Minimalist'],
+          roomTypes: ['bedroom', 'living_room'],
+          lastSeenAt: ONLINE_SEEN,
+        },
+        {
+          id: 'des-2',
+          userId: 'user-des-2',
+          name: 'Raka Modern Living',
+          avatarUrl: null,
+          bio: 'Studio desain dapur modern Jakarta',
+          city: 'Jakarta',
+          startingPrice: null,
+          styles: ['Modern'],
+          roomTypes: ['kitchen'],
+          lastSeenAt: OFFLINE_SEEN,
+        },
+      ],
+      portfolioItems: [
+        {
+          id: 'w-1',
+          designerId: 'des-1',
+          title: 'Ruang Keluarga Hangat',
+          description: null,
+          imageUrl: 'https://cdn.example.com/w1.webp',
+          category: 'living_room' as const,
+          completionYear: 2025,
+          isCover: false,
+          sortOrder: 0,
+          createdAt: NOW,
+        },
+        {
+          id: 'w-2',
+          designerId: 'des-1',
+          title: 'Kamar Tidur Utama',
+          description: null,
+          imageUrl: 'https://cdn.example.com/w2-cover.webp',
+          category: 'bedroom' as const,
+          completionYear: 2025,
+          isCover: true,
+          sortOrder: 1,
+          createdAt: NOW,
+        },
+      ],
+      reviewStats: [
+        {
+          designerUserId: 'user-des-1',
+          reviewCount: 3,
+          averageRating: 4.666666,
+        },
+      ],
+      favoritePortfolioIds: ['w-1'],
+    }
+
+    const allDesigners = await getExploreDesignersLogic(
+      {},
+      {
+        isDbConfigured: () => true,
+        loadSnapshot: async () => snapshot,
+        now: () => NOW,
+      },
+    )
+
+    expect(allDesigners).toHaveLength(2)
+    expect(allDesigners[0]?.coverUrl).toBe('https://cdn.example.com/w2-cover.webp')
+    expect(allDesigners[0]?.averageRating).toBe(4.7)
+    expect(allDesigners[0]?.reviewCount).toBe(3)
+    expect(allDesigners[1]?.coverUrl).toBeNull()
+    expect(allDesigners[1]?.averageRating).toBeNull()
+    expect(allDesigners[1]?.reviewCount).toBe(0)
+
+    const minRated = await getExploreDesignersLogic(
+      { minRating: 4 },
+      {
+        isDbConfigured: () => true,
+        loadSnapshot: async () => snapshot,
+        now: () => NOW,
+      },
+    )
+    expect(minRated.map((item) => item.id)).toEqual(['des-1'])
+
+    const unconfigured = await getExploreDesignersLogic(
+      {},
+      { isDbConfigured: () => false },
+    )
+    expect(unconfigured).toEqual([])
+  })
+
+  test('getExploreInspirationsLogic and getClientFavoritesLogic enforce client-only favorites and authorization', async () => {
+    const { ExploreError, getClientFavoritesLogic, getExploreInspirationsLogic } =
+      await import('@/server/services/explore')
+
+    const snapshot = {
+      designers: [
+        {
+          id: 'des-1',
+          userId: 'user-des-1',
+          name: 'Nadia Kusuma Studio',
+          avatarUrl: null,
+          bio: 'Desainer Bandung',
+          city: 'Bandung',
+          startingPrice: 2_500_000,
+          styles: ['Japandi'],
+          roomTypes: ['bedroom', 'living_room'],
+          lastSeenAt: ONLINE_SEEN,
+        },
+      ],
+      portfolioItems: [
+        {
+          id: 'w-1',
+          designerId: 'des-1',
+          title: 'Kamar Tidur Japandi',
+          description: 'Tenang dengan cahaya alami',
+          imageUrl: 'https://cdn.example.com/w1.webp',
+          category: 'bedroom' as const,
+          completionYear: 2025,
+          isCover: true,
+          sortOrder: 0,
+          createdAt: NOW,
+        },
+        {
+          id: 'w-2',
+          designerId: 'des-1',
+          title: 'Ruang Keluarga Minimalis',
+          description: null,
+          imageUrl: 'https://cdn.example.com/w2.webp',
+          category: 'living_room' as const,
+          completionYear: 2024,
+          isCover: false,
+          sortOrder: 1,
+          createdAt: NOW,
+        },
+      ],
+      reviewStats: [],
+      favoritePortfolioIds: ['w-2'],
+    }
+
+    const clientWorks = await getExploreInspirationsLogic({}, clientUser, {
+      isDbConfigured: () => true,
+      loadSnapshot: async () => snapshot,
+      now: () => NOW,
+    })
+    expect(clientWorks.find((w) => w.id === 'w-2')?.isFavorited).toBe(true)
+    expect(clientWorks.find((w) => w.id === 'w-1')?.isFavorited).toBe(false)
+
+    const guestWorks = await getExploreInspirationsLogic({}, null, {
+      isDbConfigured: () => true,
+      loadSnapshot: async () => snapshot,
+      now: () => NOW,
+    })
+    expect(guestWorks.every((w) => !w.isFavorited)).toBe(true)
+
+    const designerWorks = await getExploreInspirationsLogic({}, designerUser, {
+      isDbConfigured: () => true,
+      loadSnapshot: async () => snapshot,
+      now: () => NOW,
+    })
+    expect(designerWorks.every((w) => !w.isFavorited)).toBe(true)
+
+    const clientFavorites = await getClientFavoritesLogic(clientUser, {}, {
+      isDbConfigured: () => true,
+      loadSnapshot: async () => snapshot,
+      now: () => NOW,
+    })
+    expect(clientFavorites.map((w) => w.id)).toEqual(['w-2'])
+    expect(clientFavorites[0]?.isFavorited).toBe(true)
+
+    await expect(
+      getClientFavoritesLogic(null, {}, { isDbConfigured: () => true }),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+
+    try {
+      await getClientFavoritesLogic(designerUser, {}, { isDbConfigured: () => true })
+      expect.unreachable('Designer favorites query should be forbidden')
+    } catch (err) {
+      expect(err).toBeInstanceOf(ExploreError)
+      expect((err as InstanceType<typeof ExploreError>).code).toBe('FORBIDDEN')
+    }
+  })
+
+  test('getExplorePageDataLogic handles guest favorites auth state, designer tab coercion, and facet options', async () => {
+    const { getExplorePageDataLogic } = await import('@/server/services/explore')
+
+    const snapshot = {
+      designers: [
+        {
+          id: 'des-1',
+          userId: 'user-des-1',
+          name: 'Nadia Studio',
+          avatarUrl: null,
+          bio: null,
+          city: 'Bandung',
+          startingPrice: 2_500_000,
+          styles: ['Japandi', 'Warm Minimalist'],
+          roomTypes: ['bedroom'],
+          lastSeenAt: ONLINE_SEEN,
+        },
+        {
+          id: 'des-2',
+          userId: 'user-des-2',
+          name: 'Arka Jakarta',
+          avatarUrl: null,
+          bio: null,
+          city: 'Jakarta',
+          startingPrice: 4_000_000,
+          styles: ['Modern', 'Japandi'],
+          roomTypes: ['kitchen'],
+          lastSeenAt: OFFLINE_SEEN,
+        },
+      ],
+      portfolioItems: [],
+      reviewStats: [],
+      favoritePortfolioIds: [],
+    }
+
+    const guestFavoritesPage = await getExplorePageDataLogic(
+      { tab: 'favorites' },
+      null,
+      {
+        isDbConfigured: () => true,
+        loadSnapshot: async () => snapshot,
+        now: () => NOW,
+      },
+    )
+    expect(guestFavoritesPage.tab).toBe('favorites')
+    expect(guestFavoritesPage.favoritesRequiresAuth).toBe(true)
+    expect(guestFavoritesPage.favorites).toEqual([])
+    expect(guestFavoritesPage.availableCities).toEqual(['Bandung', 'Jakarta'])
+    expect(guestFavoritesPage.availableStyles).toEqual([
+      'Japandi',
+      'Modern',
+      'Warm Minimalist',
+    ])
+
+    const designerOnFavorites = await getExplorePageDataLogic(
+      { tab: 'favorites' },
+      designerUser,
+      {
+        isDbConfigured: () => true,
+        loadSnapshot: async () => snapshot,
+        now: () => NOW,
+      },
+    )
+    expect(designerOnFavorites.tab).toBe('designers')
+    expect(designerOnFavorites.favoritesRequiresAuth).toBe(false)
+    expect(designerOnFavorites.favorites).toEqual([])
+  })
+
+  test('isolates server-only modules from src/server/functions/explore.ts', async () => {
+    const fnSource = readFileSync(
+      resolve(process.cwd(), 'src/server/functions/explore.ts'),
+      'utf8',
+    )
+    const staticImports = fnSource.match(/^import\s+[\s\S]*?from\s+['"][^'"]+['"]/gm) ?? []
+    for (const line of staticImports) {
+      expect(line).not.toContain('@/server/db')
+      expect(line).not.toContain('@/server/env')
+      expect(line).not.toContain('@/server/auth')
+      expect(line).not.toContain('drizzle-orm')
+    }
+
+    const exploreFns = await import('@/server/functions/explore')
+    expect(Object.keys(exploreFns).sort()).toEqual([
+      'getClientFavoritesFn',
+      'getExploreDesignersFn',
+      'getExploreInspirationsFn',
+      'getExplorePageDataFn',
+    ])
+  })
+})
+
