@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { RouterContextProvider } from '@tanstack/react-router'
+import { getRouter } from '@/router'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { SessionUser } from '@/lib/schema/auth'
 import {
   EXPLORE_PRICE_RANGES,
@@ -553,4 +558,195 @@ describe('Task 2: Explore Services, Real Rating Aggregation & Favorites Access',
     ])
   })
 })
+
+function renderExploreWithRouter(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(
+    createElement(RouterContextProvider, {
+      router: getRouter(),
+      children: createElement(TooltipProvider, {
+        children: node,
+      }),
+    }),
+  )
+}
+
+describe('Task 3: /explore Components, Sub-Navigation & Clean Photography', () => {
+  const clientUser: SessionUser = {
+    id: 'cli-1',
+    name: 'Sinta',
+    email: 'sinta@example.com',
+    image: null,
+    role: 'client',
+  }
+
+  const designerUser: SessionUser = {
+    id: 'des-user-1',
+    name: 'Nadia Studio',
+    email: 'nadia@example.com',
+    image: null,
+    role: 'designer',
+  }
+
+  const baseDesignerCard: ExploreDesignerCard = makeDesignerCard()
+  const unreviewedDesignerCard: ExploreDesignerCard = makeDesignerCard({
+    id: 'des-2',
+    userId: 'user-des-2',
+    name: 'Raka Studio',
+    city: 'Jakarta',
+    startingPrice: null,
+    averageRating: null,
+    reviewCount: 0,
+    lastSeenAt: OFFLINE_SEEN,
+  })
+  const baseInspirationCard: ExploreInspirationCard = makeInspirationCard({
+    isFavorited: false,
+  })
+  const savedInspirationCard: ExploreInspirationCard = makeInspirationCard({
+    id: 'work-2',
+    title: 'Ruang Keluarga Oak',
+    isFavorited: true,
+  })
+
+  test('renders ExploreView Desainer tab inside max-w-7xl with Client bottom nav, sub-nav, filters, verified rating, and clean card links', async () => {
+    const { ExploreView } = await import('@/components/explore/explore-view')
+
+    const html = renderExploreWithRouter(
+      createElement(ExploreView, {
+        viewer: clientUser,
+        data: {
+          tab: 'designers',
+          filters: {},
+          designers: [baseDesignerCard, unreviewedDesignerCard],
+          inspirations: [baseInspirationCard],
+          favorites: [savedInspirationCard],
+          availableCities: ['Bandung', 'Jakarta'],
+          availableStyles: ['Japandi', 'Warm Minimalist'],
+          favoritesRequiresAuth: false,
+        },
+        onUpdateSearch: () => {},
+      }),
+    )
+
+    expect(html).toContain('max-w-7xl')
+    expect(html).toContain('aria-label="Navigasi utama"')
+    expect(html).toContain('Desainer')
+    expect(html).toContain('Inspirasi')
+    expect(html).toContain('Favorit')
+    expect(html).toContain('<search')
+    expect(html).toContain('Kategori Ruangan')
+    expect(html).toContain('Gaya Desain')
+    expect(html).toContain('Kota')
+    expect(html).toContain('Rentang Harga Awal')
+    expect(html).toContain('Rating Minimum')
+    expect(html).toContain('Hanya desainer online')
+    expect(html).toContain('Nadia Kusuma Studio')
+    expect(html).toContain('4.8 (6)')
+    expect(html).toContain('Belum ada ulasan')
+    expect(html).toContain('Mulai dari Rp 2.500.000')
+    expect(html).toContain('Harga sesuai penawaran')
+    expect(html).toContain('/designers/des-1')
+    expect(html).toContain('Lihat Profil')
+  })
+
+  test('renders Inspirasi tab with unobstructed 16/10 photography and Client Simpan Favorit controls below the image', async () => {
+    const { ExploreView } = await import('@/components/explore/explore-view')
+
+    const html = renderExploreWithRouter(
+      createElement(ExploreView, {
+        viewer: clientUser,
+        data: {
+          tab: 'inspirations',
+          filters: {},
+          designers: [baseDesignerCard],
+          inspirations: [baseInspirationCard, savedInspirationCard],
+          favorites: [savedInspirationCard],
+          availableCities: ['Bandung'],
+          availableStyles: ['Japandi'],
+          favoritesRequiresAuth: false,
+        },
+        onUpdateSearch: () => {},
+      }),
+    )
+
+    expect(html).toContain('Kamar Tidur Kayu Hangat Dago')
+    expect(html).toContain('Ruang Keluarga Oak')
+    expect(html).toContain('Simpan Favorit')
+    expect(html).toContain('Tersimpan')
+    expect(html).toContain('/designers/des-1')
+    // No overlay buttons or badges inside aspect-ratio image frames
+    const aspectBlocks =
+      html.match(/<div[^>]*data-slot="aspect-ratio"[^>]*>[\s\S]*?<\/div>/g) ?? []
+    expect(aspectBlocks.length).toBeGreaterThan(0)
+    for (const block of aspectBlocks) {
+      expect(block).not.toContain('<button')
+      expect(block).not.toContain('data-slot="badge"')
+    }
+  })
+
+  test('hides BottomNavigation and Favorit tab for Designer viewer and shows Guest auth callout on Favorit tab', async () => {
+    const { ExploreView } = await import('@/components/explore/explore-view')
+
+    const designerHtml = renderExploreWithRouter(
+      createElement(ExploreView, {
+        viewer: designerUser,
+        data: {
+          tab: 'designers',
+          filters: {},
+          designers: [baseDesignerCard],
+          inspirations: [baseInspirationCard],
+          favorites: [],
+          availableCities: ['Bandung'],
+          availableStyles: ['Japandi'],
+          favoritesRequiresAuth: false,
+        },
+        onUpdateSearch: () => {},
+      }),
+    )
+
+    expect(designerHtml).not.toContain('aria-label="Navigasi utama"')
+    expect(designerHtml).not.toContain('Favorit')
+
+    const guestFavoritesHtml = renderExploreWithRouter(
+      createElement(ExploreView, {
+        viewer: null,
+        data: {
+          tab: 'favorites',
+          filters: {},
+          designers: [],
+          inspirations: [],
+          favorites: [],
+          availableCities: [],
+          availableStyles: [],
+          favoritesRequiresAuth: true,
+        },
+        onUpdateSearch: () => {},
+      }),
+    )
+
+    expect(guestFavoritesHtml).toContain('Masuk')
+    expect(guestFavoritesHtml).toContain('Favorit')
+  })
+
+  test('renders ExploreSkeleton and ExploreErrorBoundary inside max-w-7xl cleanly', async () => {
+    const { ExploreSkeleton } = await import(
+      '@/components/explore/explore-skeleton'
+    )
+    const { ExploreErrorBoundary } = await import(
+      '@/components/explore/explore-error-boundary'
+    )
+
+    const skeletonHtml = renderExploreWithRouter(createElement(ExploreSkeleton))
+    expect(skeletonHtml).toContain('max-w-7xl')
+    expect(skeletonHtml).toContain('data-slot="skeleton"')
+
+    const errorHtml = renderExploreWithRouter(
+      createElement(ExploreErrorBoundary, {
+        error: new Error('Gagal terhubung ke katalog'),
+      }),
+    )
+    expect(errorHtml).toContain('max-w-7xl')
+    expect(errorHtml).toContain('Coba Lagi')
+  })
+})
+
 
