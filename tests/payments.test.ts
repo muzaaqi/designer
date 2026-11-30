@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { describe, expect, test } from 'bun:test'
 import { getTableColumns, getTableName } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/pg-core'
@@ -307,5 +308,339 @@ describe('Task 1: Payment Schema Constraints, 24h Expiry Sync & Payment Contract
       ),
     ).rejects.toMatchObject({ code: 'CONFLICT' })
     expect(paymentExpiredOrderId as unknown as string).toBe('ord-1')
+  })
+})
+
+describe('Task 2: DOKU Checkout Adapter & Check Status Fallback', () => {
+  const testEnv = {
+    DOKU_CLIENT_ID: 'MCH-TEST-1234',
+    DOKU_SECRET_KEY: 'test-doku-secret-key-xyz',
+    DOKU_IS_PRODUCTION: false,
+    DOKU_NOTIFICATION_PATH: '/api/payments/webhook/doku',
+    BETTER_AUTH_URL: 'https://ruangdesain.example.com',
+  }
+
+  test('generateDokuInvoiceNumber emits strict alphanumeric <= 30 chars and parseDokuExpiredDateWib decodes UTC+7', async () => {
+    const { generateDokuInvoiceNumber, parseDokuExpiredDateWib } =
+      await import('@/server/services/doku')
+
+    for (let i = 0; i < 10; i++) {
+      const inv = generateDokuInvoiceNumber(BASE_NOW)
+      expect(inv.startsWith('DSN')).toBe(true)
+      expect(inv.length).toBeLessThanOrEqual(30)
+      expect(/^[A-Z0-9]+$/.test(inv)).toBe(true)
+    }
+
+    const parsedWib = parseDokuExpiredDateWib('20261201020000')
+    expect(parsedWib?.toISOString()).toBe('2026-11-30T19:00:00.000Z')
+    expect(parseDokuExpiredDateWib('bad-date')).toBeNull()
+    expect(parseDokuExpiredDateWib('20260230120000')).toBeNull()
+  })
+
+  test('createDokuCheckoutInvoice signs POST payload with 1440m window, auto_redirect, and sanitized errors', async () => {
+    const { DokuError, createDokuCheckoutInvoice } = await import(
+      '@/server/services/doku'
+    )
+
+    let capturedUrl = ''
+    let capturedHeaders: Record<string, string> = {}
+    let capturedBody = ''
+
+    const mockFetch = async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      capturedUrl = typeof input === 'string' ? input : input.toString()
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>
+      capturedBody = String(init?.body ?? '')
+      return new Response(
+        JSON.stringify({
+          response: {
+            payment: {
+              url: 'https://sandbox.doku.com/checkout-link-v2/tok-1',
+              expired_date: '20261201170000',
+            },
+            order: {
+              invoice_number: 'DSN1234567890',
+              session_id: 'sess-xyz',
+            },
+          },
+        }),
+        { status: 200 },
+      )
+    }
+
+    const result = await createDokuCheckoutInvoice(
+      {
+        orderId: 'ord-1',
+        amount: 4_500_000,
+        invoiceNumber: 'DSN1234567890',
+        clientName: 'Sinta',
+        clientEmail: 'sinta@example.com',
+        description: 'Desain Ruang Tamu 3D',
+        callbackUrl: 'https://ruangdesain.example.com/orders/ord-1/payment?from=doku',
+        paymentDueMinutes: 1440,
+      },
+      { env: testEnv, fetchImpl: mockFetch, now: () => BASE_NOW },
+    )
+
+    expect(capturedUrl).toBe('https://api-sandbox.doku.com/checkout/v1/payment')
+    const parsedBody = JSON.parse(capturedBody) as {
+      order: { auto_redirect: boolean; callback_url: string; invoice_number: string }
+      payment: { payment_due_date: number }
+      additional_info: { override_notification_url: string }
+    }
+    expect(parsedBody.order.auto_redirect).toBe(true)
+    expect(parsedBody.payment.payment_due_date).toBe(1440)
+    expect(parsedBody.additional_info.override_notification_url).toBe(
+      'https://ruangdesain.example.com/api/payments/webhook/doku',
+    )
+
+    // Verify exact POST HMAC-SHA256 signature with SHA256 Digest
+    const expectedDigest = crypto
+      .createHash('sha256')
+      .update(capturedBody)
+      .digest('base64')
+    const expectedSigComponents = [
+      `Client-Id:${testEnv.DOKU_CLIENT_ID}`,
+      `Request-Id:${capturedHeaders['Request-Id']}`,
+      `Request-Timestamp:${capturedHeaders['Request-Timestamp']}`,
+      'Request-Target:/checkout/v1/payment',
+      `Digest:${expectedDigest}`,
+    ].join('\n')
+    const expectedSig = `HMACSHA256=${crypto
+      .createHmac('sha256', testEnv.DOKU_SECRET_KEY)
+      .update(expectedSigComponents)
+      .digest('base64')}`
+    expect(capturedHeaders.Signature).toBe(expectedSig)
+
+    expect(result.paymentUrl).toBe(
+      'https://sandbox.doku.com/checkout-link-v2/tok-1',
+    )
+    expect(result.sessionId).toBe('sess-xyz')
+    expect(result.expiresAt.toISOString()).toBe('2026-12-01T10:00:00.000Z')
+
+    // Sanitizes secret-like tokens in error text
+    const errorFetch = async () =>
+      new Response(
+        'Upstream failed token=super_long_secret_token_value_123456',
+        { status: 500 },
+      )
+
+    await expect(
+      createDokuCheckoutInvoice(
+        {
+          orderId: 'ord-1',
+          amount: 4_500_000,
+          invoiceNumber: 'DSN1234567890',
+          clientName: 'Sinta',
+          clientEmail: 'sinta@example.com',
+          description: 'Desain',
+          callbackUrl: 'https://ruangdesain.example.com/orders/ord-1/payment',
+        },
+        { env: testEnv, fetchImpl: errorFetch, now: () => BASE_NOW },
+      ),
+    ).rejects.toThrow(DokuError)
+
+    try {
+      await createDokuCheckoutInvoice(
+        {
+          orderId: 'ord-1',
+          amount: 4_500_000,
+          invoiceNumber: 'DSN1234567890',
+          clientName: 'Sinta',
+          clientEmail: 'sinta@example.com',
+          description: 'Desain',
+          callbackUrl: 'https://ruangdesain.example.com/orders/ord-1/payment',
+        },
+        { env: testEnv, fetchImpl: errorFetch, now: () => BASE_NOW },
+      )
+    } catch (err) {
+      expect(err).toBeInstanceOf(DokuError)
+      expect((err as Error).message).not.toContain('super_long_secret_token_value_123456')
+      expect((err as Error).message).toContain('[REDACTED]')
+    }
+  })
+
+  test('verifyDokuWebhook enforces raw-body Digest, 300s drift, invoiceNumber lookup, and ignores Checkout FAILED', async () => {
+    const { DokuError, verifyDokuWebhook } = await import(
+      '@/server/services/doku'
+    )
+
+    const signWebhook = (rawBody: string, tsDate: Date = BASE_NOW) => {
+      const ts = `${tsDate.toISOString().slice(0, 19)}Z`
+      const reqId = 'doku-req-1'
+      const digest = crypto.createHash('sha256').update(rawBody).digest('base64')
+      const sigBase = [
+        `Client-Id:${testEnv.DOKU_CLIENT_ID}`,
+        `Request-Id:${reqId}`,
+        `Request-Timestamp:${ts}`,
+        `Request-Target:${testEnv.DOKU_NOTIFICATION_PATH}`,
+        `Digest:${digest}`,
+      ].join('\n')
+      const signature = `HMACSHA256=${crypto
+        .createHmac('sha256', testEnv.DOKU_SECRET_KEY)
+        .update(sigBase)
+        .digest('base64')}`
+      return {
+        'client-id': testEnv.DOKU_CLIENT_ID,
+        'request-id': reqId,
+        'request-timestamp': ts,
+        signature,
+      }
+    }
+
+    // QRIS raw body with decimal 20000.00 & omitted additional_info
+    const qrisRaw =
+      '{"channel":{"id":"QRIS_DOKU"},"order":{"invoice_number":"DSNQRIS001","amount":20000.00},"transaction":{"status":"SUCCESS"},"extra_new_field":true}'
+    const successEvent = verifyDokuWebhook(signWebhook(qrisRaw), qrisRaw, {
+      env: testEnv,
+      now: () => BASE_NOW,
+    })
+    expect(successEvent.invoiceNumber).toBe('DSNQRIS001')
+    expect(successEvent.amount).toBe(20000)
+    expect(successEvent.status).toBe('paid')
+    expect(successEvent.paymentMethod).toBe('QRIS_DOKU')
+
+    // DOKU Checkout FAILED must be mapped as ignored_failed
+    const failedRaw = JSON.stringify({
+      order: { invoice_number: 'DSNFAIL001', amount: '150000' },
+      transaction: { status: 'FAILED' },
+      channel: { id: 'EMONEY_OVO' },
+    })
+    const failedEvent = verifyDokuWebhook(signWebhook(failedRaw), failedRaw, {
+      env: testEnv,
+      now: () => BASE_NOW,
+    })
+    expect(failedEvent.status).toBe('ignored_failed')
+    expect(failedEvent.amount).toBe(150000)
+
+    // EXPIRED notification maps cleanly to expired
+    const expiredRaw = JSON.stringify({
+      order: { invoice_number: 'DSNEXP001', amount: 150000 },
+      transaction: { status: 'EXPIRED' },
+    })
+    const expiredEvent = verifyDokuWebhook(signWebhook(expiredRaw), expiredRaw, {
+      env: testEnv,
+      now: () => BASE_NOW,
+    })
+    expect(expiredEvent.status).toBe('expired')
+
+    // Rejects stale timestamp (> 300s), mismatched signature, wrong Client-Id, malformed JSON
+    const staleHeaders = signWebhook(
+      qrisRaw,
+      new Date(BASE_NOW.getTime() - 301 * 1000),
+    )
+    expect(() =>
+      verifyDokuWebhook(staleHeaders, qrisRaw, { env: testEnv, now: () => BASE_NOW }),
+    ).toThrow(DokuError)
+
+    const badSigHeaders = {
+      ...signWebhook(qrisRaw),
+      signature: 'HMACSHA256=tampered',
+    }
+    expect(() =>
+      verifyDokuWebhook(badSigHeaders, qrisRaw, { env: testEnv, now: () => BASE_NOW }),
+    ).toThrow(DokuError)
+
+    const wrongClientHeaders = {
+      ...signWebhook(qrisRaw),
+      'client-id': 'MCH-OTHER',
+    }
+    expect(() =>
+      verifyDokuWebhook(wrongClientHeaders, qrisRaw, {
+        env: testEnv,
+        now: () => BASE_NOW,
+      }),
+    ).toThrow(DokuError)
+
+    const badJsonRaw = '{invalid-json'
+    expect(() =>
+      verifyDokuWebhook(signWebhook(badJsonRaw), badJsonRaw, {
+        env: testEnv,
+        now: () => BASE_NOW,
+      }),
+    ).toThrow(DokuError)
+  })
+
+  test('checkDokuOrderStatus signs GET without Digest, handles 404 null, SUCCESS paid, and ORDER_EXPIRED', async () => {
+    const { checkDokuOrderStatus } = await import('@/server/services/doku')
+
+    let capturedHeaders: Record<string, string> = {}
+    let capturedUrl = ''
+
+    const paidFetch = async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      capturedUrl = typeof input === 'string' ? input : input.toString()
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>
+      expect(init?.method).toBe('GET')
+      return new Response(
+        JSON.stringify({
+          order: {
+            invoice_number: 'DSNSTATUS01',
+            amount: 4_500_000,
+            status: 'ORDER_GENERATED',
+          },
+          transaction: { status: 'SUCCESS' },
+          channel: { id: 'VIRTUAL_ACCOUNT_BCA' },
+        }),
+        { status: 200 },
+      )
+    }
+
+    const paidStatus = await checkDokuOrderStatus('DSNSTATUS01', {
+      env: testEnv,
+      fetchImpl: paidFetch,
+      now: () => BASE_NOW,
+    })
+
+    expect(capturedUrl).toBe(
+      'https://api-sandbox.doku.com/orders/v1/status/DSNSTATUS01',
+    )
+    const expectedGetComponents = [
+      `Client-Id:${testEnv.DOKU_CLIENT_ID}`,
+      `Request-Id:${capturedHeaders['Request-Id']}`,
+      `Request-Timestamp:${capturedHeaders['Request-Timestamp']}`,
+      'Request-Target:/orders/v1/status/DSNSTATUS01',
+    ].join('\n')
+    const expectedGetSig = `HMACSHA256=${crypto
+      .createHmac('sha256', testEnv.DOKU_SECRET_KEY)
+      .update(expectedGetComponents)
+      .digest('base64')}`
+    expect(capturedHeaders.Signature).toBe(expectedGetSig)
+    expect(paidStatus?.status).toBe('paid')
+    expect(paidStatus?.amount).toBe(4_500_000)
+    expect(paidStatus?.paymentMethod).toBe('VIRTUAL_ACCOUNT_BCA')
+
+    const notFoundFetch = async () =>
+      new Response('Not found', { status: 404 })
+    expect(
+      await checkDokuOrderStatus('DSNMISSING', {
+        env: testEnv,
+        fetchImpl: notFoundFetch,
+        now: () => BASE_NOW,
+      }),
+    ).toBeNull()
+
+    const expiredOrderFetch = async () =>
+      new Response(
+        JSON.stringify({
+          order: {
+            invoice_number: 'DSNEXP02',
+            amount: 4_500_000,
+            status: 'ORDER_EXPIRED',
+          },
+          transaction: { status: 'PENDING' },
+        }),
+        { status: 200 },
+      )
+    const expiredStatus = await checkDokuOrderStatus('DSNEXP02', {
+      env: testEnv,
+      fetchImpl: expiredOrderFetch,
+      now: () => BASE_NOW,
+    })
+    expect(expiredStatus?.status).toBe('expired')
   })
 })
