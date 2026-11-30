@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -32,10 +32,17 @@ import type {
   DesignerProfileSummary,
   PortfolioWorkItem,
 } from '@/lib/schema/profile'
+import {
+  DEV_AUTH_SECRET_PLACEHOLDER,
+  getServerEnv,
+  validateProductionRuntimeConfig,
+} from '@/server/env'
+import type { ServerEnv } from '@/server/env'
 import { completeOnboardingLogic } from '@/server/services/auth-guard'
 import type { StoredUserRecord } from '@/server/services/auth-guard'
 import { submitBriefApplicationLogic } from '@/server/services/brief'
 import {
+  authorizeOrderChatParticipantLogic,
   markOrderChatReadLogic,
   persistOrderChatMessageLogic,
 } from '@/server/services/chat'
@@ -56,15 +63,22 @@ import type {
 } from '@/server/services/deliveries'
 import { verifyDokuWebhook } from '@/server/services/doku'
 import {
+  getClientFavoritesLogic,
   getExploreDesignersLogic,
   getExplorePageDataLogic,
 } from '@/server/services/explore'
-import { getPrivateAssetUrlLogic } from '@/server/services/media'
+import {
+  getPrivateAssetUrlLogic,
+  requestUploadUrlLogic,
+} from '@/server/services/media'
 import {
   OrderError,
   acceptOfferLogic,
+  cancelOrderLogic,
+  declineOrderLogic,
   getOrderDetailLogic,
   getOrdersHubLogic,
+  rejectOfferLogic,
   sendOfferLogic,
 } from '@/server/services/orders'
 import type {
@@ -89,6 +103,7 @@ import {
   updateDesignerProfileLogic,
 } from '@/server/services/profile'
 import { createChatRoomHub } from '@/server/ws/chat-room-hub'
+import { isAllowedWsOrigin } from '@/server/ws/order-chat'
 import type { WsServerEvent } from '@/lib/schema/chat'
 import type { LedgerEntryType, RoomCategory } from '@/lib/schema/domain'
 
@@ -1825,5 +1840,588 @@ describe('Task 2: Upload Hardening & End-to-End Lifecycle Chain', () => {
       availableBalance: 5_000_000,
     })
     expect(designerHub.items[0]?.status).toBe('completed')
+  })
+})
+
+describe('Task 3: Security Audit, Production Config Guardrails & Client Bundle Isolation', () => {
+  it('validates production runtime environment strictly while allowing local defaults in dev/test', () => {
+    const devEnv: ServerEnv = {
+      ...getServerEnv(),
+      DATABASE_URL: 'postgresql://username:password@localhost:5432/mydb',
+      BETTER_AUTH_SECRET: DEV_AUTH_SECRET_PLACEHOLDER,
+      BETTER_AUTH_URL: 'http://localhost:3000',
+    }
+    expect(() => validateProductionRuntimeConfig(devEnv, 'development')).not.toThrow()
+    expect(() => validateProductionRuntimeConfig(devEnv, 'test')).not.toThrow()
+
+    const validProdEnv: ServerEnv = {
+      ...devEnv,
+      DATABASE_URL: 'postgresql://user:strongpass@ep-cool-host.ap-southeast-1.aws.neon.tech/neondb?sslmode=require',
+      BETTER_AUTH_SECRET: 'b'.repeat(48),
+      BETTER_AUTH_URL: 'https://ruangdesain.id',
+    }
+    expect(() =>
+      validateProductionRuntimeConfig(validProdEnv, 'production'),
+    ).not.toThrow()
+
+    expect(() =>
+      validateProductionRuntimeConfig(
+        { ...validProdEnv, BETTER_AUTH_SECRET: DEV_AUTH_SECRET_PLACEHOLDER },
+        'production',
+      ),
+    ).toThrow(/BETTER_AUTH_SECRET/i)
+
+    expect(() =>
+      validateProductionRuntimeConfig(
+        { ...validProdEnv, BETTER_AUTH_SECRET: 'too-short' },
+        'production',
+      ),
+    ).toThrow(/BETTER_AUTH_SECRET/i)
+
+    expect(() =>
+      validateProductionRuntimeConfig(
+        {
+          ...validProdEnv,
+          DATABASE_URL: 'postgresql://placeholder:placeholder@localhost:5432/neondb',
+        },
+        'production',
+      ),
+    ).toThrow(/DATABASE_URL/i)
+
+    expect(() =>
+      validateProductionRuntimeConfig(
+        { ...validProdEnv, DATABASE_URL: '   ' },
+        'production',
+      ),
+    ).toThrow(/DATABASE_URL/i)
+
+    expect(() =>
+      validateProductionRuntimeConfig(
+        { ...validProdEnv, BETTER_AUTH_URL: 'http://localhost:3000' },
+        'production',
+      ),
+    ).toThrow(/BETTER_AUTH_URL|https/i)
+  })
+
+  it('keeps server-only static imports out of every file in src/server/functions/*.ts', () => {
+    const fnDir = resolve(process.cwd(), 'src/server/functions')
+    const fnFiles = readdirSync(fnDir).filter((f) => f.endsWith('.ts'))
+    expect(fnFiles.length).toBeGreaterThanOrEqual(10)
+
+    const forbiddenStaticImport =
+      /^\s*import\s+(?!type\b)[\s\S]*?\sfrom\s+['"](@\/server\/db|@\/server\/env|@\/server\/auth|@\/server\/services|drizzle-orm|@aws-sdk)/m
+
+    for (const file of fnFiles) {
+      const source = readFileSync(resolve(fnDir, file), 'utf8')
+      expect(
+        forbiddenStaticImport.test(source),
+        `Static server-only import leaked in src/server/functions/${file}`,
+      ).toBe(false)
+    }
+  })
+
+  it('gates TanStackDevtools cleanly behind import.meta.env.DEV in src/routes/__root.tsx', () => {
+    const rootSource = readFileSync(
+      resolve(process.cwd(), 'src/routes/__root.tsx'),
+      'utf8',
+    )
+    expect(rootSource).toMatch(
+      /import\.meta\.env\.DEV[\s\S]*?<TanStackDevtools/,
+    )
+  })
+
+  it('denies unauthenticated, wrong-role, cross-user IDOR, invalid R2/DOKU, and CSWSH attempts', async () => {
+    const clientUser: SessionUser = {
+      id: 'cli-sec-1',
+      name: 'Klien Satu',
+      email: 'klien1@ruangdesain.id',
+      image: null,
+      role: 'client',
+    }
+    const designerUser: SessionUser = {
+      id: 'des-sec-1',
+      name: 'Desainer Satu',
+      email: 'des1@ruangdesain.id',
+      image: null,
+      role: 'designer',
+    }
+    const outsiderClient: SessionUser = {
+      id: 'cli-outsider',
+      name: 'Penyusup Klien',
+      email: 'outsider-cli@ruangdesain.id',
+      image: null,
+      role: 'client',
+    }
+    const outsiderDesigner: SessionUser = {
+      id: 'des-outsider',
+      name: 'Penyusup Desainer',
+      email: 'outsider-des@ruangdesain.id',
+      image: null,
+      role: 'designer',
+    }
+
+    const now = new Date('2026-11-30T10:00:00.000Z')
+    const orderState: StoredOrderState = {
+      id: 'ord-sec-1',
+      briefId: 'brf-sec-1',
+      clientId: clientUser.id,
+      designerId: designerUser.id,
+      status: 'offered',
+      declineReason: null,
+      activeOfferId: 'off-sec-1',
+      workStartedAt: null,
+      deadlineAt: null,
+      paymentExpiresAt: null,
+      completedAt: null,
+      revisionsUsed: 0,
+      createdAt: now,
+      updatedAt: now,
+    }
+    const offerState: StoredOfferState = {
+      id: 'off-sec-1',
+      orderId: orderState.id,
+      designerId: designerUser.id,
+      price: 4_500_000,
+      durationDays: 5,
+      deliverables: ['Denah 2D'],
+      maxRevisions: 1,
+      status: 'pending',
+      expiresAt: new Date(now.getTime() + 48 * 3_600_000),
+      createdAt: now,
+    }
+
+    const expectStatusCode = async (
+      fn: () => Promise<unknown>,
+      expectedStatuses: readonly number[],
+    ) => {
+      let caught: unknown = null
+      try {
+        await fn()
+      } catch (err) {
+        caught = err
+      }
+      expect(caught).not.toBeNull()
+      const status = (caught as { statusCode?: number }).statusCode
+      expect(expectedStatuses).toContain(status ?? -1)
+    }
+
+    // Brief guards
+    const validBriefInput = {
+      designerId: 'prof-sec-1',
+      roomCategory: 'bedroom' as const,
+      lengthM: 4,
+      widthM: 3.5,
+      ceilingHeightM: 3,
+      roomPhotoKeys: [
+        `briefs/${clientUser.id}/a.webp`,
+        `briefs/${clientUser.id}/b.webp`,
+      ],
+      sketchKey: null,
+      stylePreference: 'Minimalist',
+      budgetMin: 2_000_000,
+      budgetMax: 5_000_000,
+      constraintsNotes: null,
+      inspirationUrls: [],
+    }
+    await expectStatusCode(
+      () => submitBriefApplicationLogic(null, validBriefInput),
+      [401],
+    )
+    await expectStatusCode(
+      () => submitBriefApplicationLogic(designerUser, validBriefInput),
+      [403],
+    )
+
+    // Profile & Favorites guards
+    await expectStatusCode(
+      () =>
+        updateDesignerProfileLogic(
+          clientUser,
+          {
+            bio: 'x',
+            city: 'Jakarta',
+            startingPrice: 1_000_000,
+            styles: ['Japandi'],
+            roomTypes: ['living_room'],
+          },
+          {
+            ensureDesignerProfile: async () => {
+              throw new Error('should not run')
+            },
+            saveProfile: async () => {
+              throw new Error('should not run')
+            },
+          },
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        createPortfolioItemLogic(
+          clientUser,
+          {
+            title: 'Unauthorized work',
+            description: null,
+            imageUrl: 'https://cdn.ruangdesain.id/p.webp',
+            category: 'bedroom',
+            completionYear: 2026,
+            isCover: false,
+            sortOrder: 0,
+          },
+          {
+            ensureDesignerProfile: async () => {
+              throw new Error('should not run')
+            },
+            listPortfolioForDesigner: async () => [],
+            clearCoverForDesigner: async () => {},
+            insertPortfolioItem: async () => {
+              throw new Error('should not run')
+            },
+          },
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        toggleFavoriteLogic(
+          designerUser,
+          { portfolioItemId: 'work-1' },
+          {
+            portfolioExists: async () => true,
+            hasFavorite: async () => false,
+            insertFavorite: async () => {},
+            deleteFavorite: async () => {},
+          },
+        ),
+      [403],
+    )
+    await expectStatusCode(() => getClientFavoritesLogic(null, {}), [401])
+    await expectStatusCode(
+      () => getClientFavoritesLogic(designerUser, {}),
+      [403],
+    )
+
+    // Order mutations role & IDOR guards
+    const orderMutDeps = {
+      isDbConfigured: () => true,
+      now: () => now,
+      runInTransaction: async <T>(cb: (tx: OrderMutationTx) => Promise<T>) =>
+        cb({
+          findLockedOrder: async (oid) =>
+            oid === orderState.id ? { ...orderState } : null,
+          findOfferById: async (offId) =>
+            offId === offerState.id ? { ...offerState } : null,
+          markExpired: async () => {},
+          supersedePendingOffers: async () => {},
+          insertOffer: async () => offerState,
+          updateOfferStatus: async () => {},
+          updateOrderState: async () => {},
+        }),
+    }
+    const offerPayload = {
+      orderId: orderState.id,
+      price: 4_500_000,
+      durationDays: 5,
+      deliverables: ['Denah 2D'],
+      maxRevisions: 1,
+    }
+    await expectStatusCode(
+      () => sendOfferLogic(clientUser, offerPayload, orderMutDeps),
+      [403],
+    )
+    await expectStatusCode(
+      () => sendOfferLogic(outsiderDesigner, offerPayload, orderMutDeps),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        declineOrderLogic(
+          clientUser,
+          { orderId: orderState.id, declineReason: null },
+          orderMutDeps,
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        acceptOfferLogic(
+          designerUser,
+          { orderId: orderState.id, offerId: offerState.id },
+          orderMutDeps,
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        acceptOfferLogic(
+          outsiderClient,
+          { orderId: orderState.id, offerId: offerState.id },
+          orderMutDeps,
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        rejectOfferLogic(
+          designerUser,
+          { orderId: orderState.id, offerId: offerState.id },
+          orderMutDeps,
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () => cancelOrderLogic(outsiderClient, { orderId: orderState.id }, orderMutDeps),
+      [403],
+    )
+
+    // Payment creation guard
+    await expectStatusCode(
+      () => createOrReuseOrderPaymentLogic(designerUser, orderState.id),
+      [403],
+    )
+
+    // Delivery / revision / approval / review role & IDOR guards
+    const deliveredLock: LockedOrderForDelivery = {
+      id: orderState.id,
+      clientId: clientUser.id,
+      clientName: clientUser.name,
+      designerId: designerUser.id,
+      designerName: designerUser.name,
+      status: 'delivered',
+      activeOfferId: offerState.id,
+      activeOffer: {
+        ...offerState,
+        expiresAt: new Date(offerState.expiresAt),
+        createdAt: new Date(offerState.createdAt),
+      },
+      workStartedAt: now,
+      deadlineAt: offerState.expiresAt as Date,
+      paymentExpiresAt: null,
+      completedAt: null,
+      revisionsUsed: 0,
+      paymentReceivedAmount: 4_500_000,
+      createdAt: now,
+      updatedAt: now,
+    }
+    const deliveryDeps: DeliveryServiceDeps = {
+      isDbConfigured: () => true,
+      now: () => now,
+      runInTransaction: async (cb) =>
+        cb({
+          findLockedOrderById: async () => deliveredLock,
+          listOrderDeliveries: async () => [],
+          markOrderInProgress: async () => false,
+          insertDeliveryAndMarkDelivered: async () => {
+            throw new Error('should not run')
+          },
+          incrementRevisionAndInsertNote: async () => {
+            throw new Error('should not run')
+          },
+          approveOrderDesignInTx: async () => {},
+          findReviewByOrderId: async () => null,
+          insertOrderReview: async () => {
+            throw new Error('should not run')
+          },
+        }),
+    }
+    await expectStatusCode(
+      () => startOrderWorkLogic(clientUser, { orderId: orderState.id }, deliveryDeps),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        submitDeliveryVersionLogic(
+          clientUser,
+          {
+            orderId: orderState.id,
+            previewKeys: [`orders/${orderState.id}/delivery_preview/${designerUser.id}/p.webp`],
+            finalFileKeys: [`orders/${orderState.id}/delivery_final/${designerUser.id}/f.pdf`],
+            designerNotes: null,
+            markAsFinal: false,
+          },
+          deliveryDeps,
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        requestOrderRevisionLogic(
+          outsiderClient,
+          { orderId: orderState.id, revisionNote: 'Harusnya ditolak IDOR.' },
+          deliveryDeps,
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () => approveOrderDesignLogic(designerUser, { orderId: orderState.id }, deliveryDeps),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        submitOrderReviewLogic(
+          outsiderClient,
+          { orderId: orderState.id, rating: 5, comment: 'IDOR review' },
+          deliveryDeps,
+        ),
+      [403],
+    )
+
+    // Chat & R2 upload/download IDOR + final download lock
+    const chatParticipantDeps = {
+      isDbConfigured: () => true,
+      loadOrderParticipant: async () => ({
+        id: orderState.id,
+        clientId: clientUser.id,
+        clientName: clientUser.name,
+        clientAvatarUrl: null,
+        designerId: designerUser.id,
+        designerName: designerUser.name,
+        designerAvatarUrl: null,
+        designerLastSeenAt: null,
+        status: 'delivered' as const,
+        activeOfferExpiresAt: offerState.expiresAt as Date,
+        paymentExpiresAt: null,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    }
+    await expectStatusCode(
+      () =>
+        authorizeOrderChatParticipantLogic(
+          outsiderClient,
+          orderState.id,
+          chatParticipantDeps,
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        persistOrderChatMessageLogic(
+          outsiderClient,
+          { orderId: orderState.id, messageType: 'text', content: 'IDOR message' },
+          chatParticipantDeps,
+        ),
+      [403],
+    )
+    const mediaOrder = {
+      id: orderState.id,
+      clientId: clientUser.id,
+      designerId: designerUser.id,
+      status: 'delivered' as const,
+      briefRoomPhotos: [`briefs/${clientUser.id}/r1.webp`],
+      briefSketchUrl: null,
+    }
+    await expectStatusCode(
+      () =>
+        requestUploadUrlLogic(
+          clientUser,
+          {
+            purpose: 'delivery_final',
+            orderId: orderState.id,
+            fileName: 'final.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 1024,
+          },
+          {
+            isConfigured: () => true,
+            findOrderById: async () => mediaOrder,
+            signPutUrl: async () => ({
+              uploadUrl: 'https://r2.test/put',
+              objectKey: 'k',
+            }),
+          },
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        requestUploadUrlLogic(
+          outsiderClient,
+          {
+            purpose: 'chat_file',
+            orderId: orderState.id,
+            fileName: 'note.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 1024,
+          },
+          {
+            isConfigured: () => true,
+            findOrderById: async () => mediaOrder,
+            signPutUrl: async () => ({
+              uploadUrl: 'https://r2.test/put',
+              objectKey: 'k',
+            }),
+          },
+        ),
+      [403],
+    )
+    await expectStatusCode(
+      () =>
+        getPrivateAssetUrlLogic(
+          clientUser,
+          {
+            objectKey: `orders/${orderState.id}/delivery_final/${designerUser.id}/final.pdf`,
+            orderId: orderState.id,
+          },
+          {
+            isConfigured: () => true,
+            findOrderById: async () => mediaOrder,
+            signGetUrl: async (k) => `https://r2.test/${k}`,
+          },
+        ),
+      [403],
+    )
+
+    // DOKU Webhook forged HMAC & expired timestamp rejection
+    const dokuEnv = {
+      DOKU_CLIENT_ID: 'BRN-SEC-1',
+      DOKU_SECRET_KEY: 'SK-SEC-KEY-12345',
+      DOKU_NOTIFICATION_PATH: '/api/payments/webhook/doku',
+      BETTER_AUTH_URL: 'https://ruangdesain.id',
+    }
+    const rawWebhookBody = JSON.stringify({
+      order: { invoice_number: 'RDS-SEC-1', amount: 4_500_000 },
+      transaction: { status: 'SUCCESS' },
+    })
+    const forgedResult = await processDokuWebhookLogic(
+      {
+        'Client-Id': dokuEnv.DOKU_CLIENT_ID,
+        'Request-Id': 'req-forged',
+        'Request-Timestamp': `${now.toISOString().slice(0, 19)}Z`,
+        Signature: 'HMACSHA256=forged_invalid_signature_base64==',
+      },
+      rawWebhookBody,
+      {
+        isDbConfigured: () => true,
+        verifyWebhook: (h, b) => verifyDokuWebhook(h, b, { env: dokuEnv, now: () => now }),
+      },
+    )
+    expect(forgedResult.httpStatus).toBe(400)
+
+    const staleTimestamp = new Date(now.getTime() - 400_000)
+    const staleResult = await processDokuWebhookLogic(
+      {
+        'Client-Id': dokuEnv.DOKU_CLIENT_ID,
+        'Request-Id': 'req-stale',
+        'Request-Timestamp': `${staleTimestamp.toISOString().slice(0, 19)}Z`,
+        Signature: 'HMACSHA256=irrelevant==',
+      },
+      rawWebhookBody,
+      {
+        isDbConfigured: () => true,
+        verifyWebhook: (h, b) => verifyDokuWebhook(h, b, { env: dokuEnv, now: () => now }),
+      },
+    )
+    expect(staleResult.httpStatus).toBe(400)
+
+    // WebSocket CSWSH Origin Guard
+    const sameOriginReq = new Request('https://ruangdesain.id/api/ws/chat?orderId=ord-1', {
+      headers: { origin: 'https://ruangdesain.id' },
+    })
+    const evilOriginReq = new Request('https://ruangdesain.id/api/ws/chat?orderId=ord-1', {
+      headers: { origin: 'https://evil.attacker.example' },
+    })
+    expect(isAllowedWsOrigin(sameOriginReq, 'https://ruangdesain.id')).toBe(true)
+    expect(isAllowedWsOrigin(evilOriginReq, 'https://ruangdesain.id')).toBe(false)
   })
 })

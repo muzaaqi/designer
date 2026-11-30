@@ -1,5 +1,13 @@
 import { z } from 'zod'
 
+export const DEV_AUTH_SECRET_PLACEHOLDER =
+  'dev-secret-key-at-least-32-chars-long-placeholder'
+
+const PLACEHOLDER_DATABASE_URLS = new Set([
+  'postgresql://username:password@localhost:5432/mydb',
+  'postgresql://placeholder:placeholder@localhost:5432/neondb',
+])
+
 /**
  * Server environment variables validation schema (Rule 2 & Rule 7).
  * Prevents secret leakage to the browser and guarantees critical runtime configurations.
@@ -12,7 +20,9 @@ const serverEnvSchema = z.object({
   BETTER_AUTH_SECRET: z
     .string()
     .optional()
-    .transform((val) => (val && val.trim().length >= 16 ? val : 'dev-secret-key-at-least-32-chars-long-placeholder')),
+    .transform((val) =>
+      val && val.trim().length >= 16 ? val : DEV_AUTH_SECRET_PLACEHOLDER,
+    ),
   BETTER_AUTH_URL: z.string().url().optional().default('http://localhost:3000'),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
@@ -57,4 +67,46 @@ export function getServerEnv(envObj?: Record<string, unknown>): ServerEnv {
   }
 
   return result.data
+}
+
+/**
+ * Validates critical secrets and transport URLs when running with `NODE_ENV=production`.
+ * Refuses production startup with placeholder Postgres URLs, weak auth secrets, or non-HTTPS origins.
+ */
+export function validateProductionRuntimeConfig(
+  env: ServerEnv,
+  nodeEnv: string = typeof process !== 'undefined'
+    ? (process.env.NODE_ENV ?? 'development')
+    : 'development',
+): void {
+  if (nodeEnv !== 'production') {
+    return
+  }
+
+  const problems: string[] = []
+  const dbUrl = env.DATABASE_URL.trim()
+  if (!dbUrl || PLACEHOLDER_DATABASE_URLS.has(dbUrl)) {
+    problems.push('DATABASE_URL must point to a real PostgreSQL instance')
+  }
+
+  const authSecret = env.BETTER_AUTH_SECRET.trim()
+  if (
+    !authSecret ||
+    authSecret === DEV_AUTH_SECRET_PLACEHOLDER ||
+    authSecret.length < 32
+  ) {
+    problems.push(
+      'BETTER_AUTH_SECRET must be at least 32 non-placeholder characters',
+    )
+  }
+
+  if (!env.BETTER_AUTH_URL.trim().startsWith('https://')) {
+    problems.push('BETTER_AUTH_URL must use https:// in production')
+  }
+
+  if (problems.length > 0) {
+    throw new Error(
+      `Invalid production runtime configuration: ${problems.join('; ')}.`,
+    )
+  }
 }

@@ -3,7 +3,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { db } from '@/server/db/index.ts'
 import * as schema from '@/server/db/schema/index.ts'
-import { getServerEnv } from '@/server/env.ts'
+import { getServerEnv, validateProductionRuntimeConfig } from '@/server/env.ts'
 import type { ServerEnv } from '@/server/env.ts'
 
 export function buildSocialProviders(
@@ -28,6 +28,10 @@ let authInstance: ReturnType<typeof createAuthInstance> | null = null
 
 function createAuthInstance() {
   const env = getServerEnv()
+  validateProductionRuntimeConfig(
+    env,
+    typeof process !== 'undefined' ? process.env.NODE_ENV : undefined,
+  )
 
   return betterAuth({
     database: drizzleAdapter(db, {
