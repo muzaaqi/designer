@@ -168,7 +168,7 @@ export function LandingFooter() {
 
         <Separator tone="dark" />
 
-        <div className="flex flex-col justify-between gap-2 pt-6 text-xs text-white/40 sm:flex-row">
+        <div className="flex flex-col justify-between gap-2 pt-6 text-xs text-white/60 sm:flex-row">
           <span>© 2026 Ruang Desain. Hak cipta dilindungi.</span>
           <span>Dibuat di Indonesia.</span>
         </div>

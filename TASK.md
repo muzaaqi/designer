@@ -122,7 +122,7 @@
 
 ## Fase 10 — QA End-to-End, Keamanan & Kesiapan Deploy Render
 
-- [ ] Audit responsivitas & kontras seluruh halaman di viewport smartphone (`360px`–`390px`), tablet (`768px`), dan desktop (`1280px+`) pada Light & Dark mode
-- [ ] Uji alur penuh end-to-end: Onboarding → Profil & Karya → Cari & Favorit → Brief 3 Langkah → Penawaran & WebSocket Chat (+ R2 file) → DOKU Checkout Sandbox (via tunnel/staging) → Pengiriman Versi & Revisi → Approval & Escrow Release → Ulasan
-- [ ] Audit keamanan & isolasi bundle: cek aset client `.output/public/assets/` bebas env/db server, validasi akses R2 presigned URL, signature webhook, dan proteksi role pada seluruh server functions
-- [ ] Jalankan seluruh quality gates (`bun run lint`, `bun test`, `bun x tsc --noEmit`, `bun run build`, `bun run db:generate`) dan pastikan konfigurasi `render.yaml` (`NITRO_PRESET=render-com`) siap deploy
+- [x] Audit responsivitas & kontras seluruh halaman di viewport smartphone (`360px`–`390px`), tablet (`768px`), dan desktop (`1280px+`) pada Light & Dark mode
+- [x] Uji alur penuh end-to-end: Onboarding → Profil & Karya → Cari & Favorit → Brief 3 Langkah → Penawaran & WebSocket Chat (+ R2 file) → DOKU Checkout Sandbox (via tunnel/staging) → Pengiriman Versi & Revisi → Approval & Escrow Release → Ulasan
+- [x] Audit keamanan & isolasi bundle: cek aset client `.output/public/assets/` bebas env/db server, validasi akses R2 presigned URL, signature webhook, dan proteksi role pada seluruh server functions
+- [x] Jalankan seluruh quality gates (`bun run lint`, `bun test`, `bun x tsc --noEmit`, `bun run build`, `bun run db:generate`) dan pastikan konfigurasi `render.yaml` (`NITRO_PRESET=render-com`) siap deploy

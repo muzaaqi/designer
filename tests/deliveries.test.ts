@@ -526,7 +526,10 @@ function createFakeDeliveryEnv(
       paymentExpiresAt: null,
       completedAt: null,
       revisionsUsed: 0,
-      hasPaymentReceivedLedger: options?.hasPaymentLedger ?? true,
+      paymentReceivedAmount:
+        options?.hasPaymentLedger === false
+          ? 0
+          : (seed?.activeOffer?.price ?? 5_000_000),
       createdAt,
       updatedAt: createdAt,
       ...seed,

@@ -8,6 +8,7 @@ import {
   MAX_IMAGE_UPLOAD_BYTES,
   MEDIA_ALLOWED_DOC_MIMES,
   MEDIA_ALLOWED_IMAGE_MIMES,
+  normalizeUploadedDocumentMime,
 } from '@/lib/schema/media'
 import type { UploadUrlResult } from '@/lib/schema/media'
 import { requestUploadUrlFn } from '@/server/functions/media'
@@ -53,7 +54,10 @@ export async function uploadChatAttachment(params: {
     throw new Error('ID pesanan tidak valid untuk mengunggah lampiran.')
   }
 
-  const normalizedMime = file.type.trim().toLowerCase()
+  const normalizedMime =
+    kind === 'image'
+      ? file.type.trim().toLowerCase()
+      : normalizeUploadedDocumentMime(file.name, file.type)
   const allowedImages: readonly string[] = MEDIA_ALLOWED_IMAGE_MIMES
   const allowedDocs: readonly string[] = MEDIA_ALLOWED_DOC_MIMES
 

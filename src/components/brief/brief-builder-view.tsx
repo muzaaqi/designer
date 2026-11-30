@@ -25,8 +25,10 @@ import {
   uploadFileToPresignedPutUrl,
 } from '@/lib/media/image-compress'
 import {
+  MAX_DOC_UPLOAD_BYTES,
   MEDIA_ALLOWED_DOC_MIMES,
   MEDIA_ALLOWED_IMAGE_MIMES,
+  normalizeUploadedDocumentMime,
 } from '@/lib/schema/media'
 import { requestUploadUrlFn } from '@/server/functions/media'
 import { submitBriefApplicationFn } from '@/server/functions/brief'
@@ -254,13 +256,17 @@ export function BriefBuilderView({
 
   const handleUploadSketch = async (file: File) => {
     if (isUploadingSketch) return
-    const mime = file.type.trim().toLowerCase()
+    const mime = normalizeUploadedDocumentMime(file.name, file.type)
     const allowedImages: readonly string[] = MEDIA_ALLOWED_IMAGE_MIMES
     const allowedDocs: readonly string[] = MEDIA_ALLOWED_DOC_MIMES
     if (!allowedDocs.includes(mime)) {
       setStepError(
         'File sketsa harus berupa gambar (WebP/JPG/PNG/AVIF), PDF, atau ZIP.',
       )
+      return
+    }
+    if (file.size <= 0 || file.size > MAX_DOC_UPLOAD_BYTES) {
+      setStepError('Ukuran file sketsa maksimal 25 MB.')
       return
     }
 

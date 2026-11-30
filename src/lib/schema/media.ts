@@ -164,6 +164,31 @@ function sanitizeIdSegment(segment: string, label: string): string {
   return segment
 }
 
+const ZIP_AMBIGUOUS_BROWSER_MIMES = new Set([
+  '',
+  'application/octet-stream',
+  'application/x-zip',
+])
+
+/**
+ * Normalizes browser-reported MIME types for document uploads, mapping `.zip` archives
+ * reported as empty or `application/octet-stream` to `'application/zip'`.
+ */
+export function normalizeUploadedDocumentMime(
+  fileName: string,
+  rawMimeType: string,
+): string {
+  const normalizedMime = rawMimeType.trim().toLowerCase()
+  const normalizedName = fileName.trim().toLowerCase()
+  if (
+    normalizedName.endsWith('.zip') &&
+    ZIP_AMBIGUOUS_BROWSER_MIMES.has(normalizedMime)
+  ) {
+    return 'application/zip'
+  }
+  return normalizedMime
+}
+
 /** Constructs an authoritative, server-scoped R2 object key from validated upload metadata. */
 export function buildScopedR2ObjectKey(params: {
   purpose: MediaUploadPurpose

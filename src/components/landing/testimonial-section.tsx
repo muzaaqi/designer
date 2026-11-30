@@ -117,7 +117,7 @@ export function TestimonialSection() {
         </div>
 
         <div className="flex flex-col px-4 pt-14 pb-12 sm:px-6 lg:col-span-6 lg:py-16 lg:pr-0 lg:pl-16">
-          <p className="mb-2.5 text-xs font-bold tracking-widest text-terracotta uppercase">
+          <p className="mb-2.5 text-xs font-bold tracking-widest text-beige uppercase">
             Cerita klien
           </p>
           <h2 className="font-serif-editorial text-3xl leading-tight font-normal tracking-tight text-white sm:text-4xl lg:text-5xl">
