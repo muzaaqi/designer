@@ -4,7 +4,32 @@ import {
   GetObjectCommand,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { z } from 'zod'
+import type { ServerEnv } from '@/server/env.ts'
 import { getServerEnv } from '@/server/env.ts'
+
+/** Checks whether required Cloudflare R2 S3 credentials (and optional public URL) are configured. */
+export function isR2Configured(
+  env: Pick<
+    ServerEnv,
+    'R2_ACCOUNT_ID' | 'R2_ACCESS_KEY_ID' | 'R2_SECRET_ACCESS_KEY' | 'R2_PUBLIC_URL'
+  >,
+  options?: { requirePublicUrl?: boolean },
+): boolean {
+  const hasCredentials = Boolean(
+    env.R2_ACCOUNT_ID?.trim() &&
+      env.R2_ACCESS_KEY_ID?.trim() &&
+      env.R2_SECRET_ACCESS_KEY?.trim(),
+  )
+  if (!hasCredentials) {
+    return false
+  }
+  if (options?.requirePublicUrl) {
+    return z.url({ protocol: /^https?$/ }).safeParse(env.R2_PUBLIC_URL?.trim())
+      .success
+  }
+  return true
+}
 
 let s3ClientInstance: S3Client | null = null
 
