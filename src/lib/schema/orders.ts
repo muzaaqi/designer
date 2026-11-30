@@ -1,5 +1,9 @@
 import { z } from 'zod'
 import {
+  orderDeliveryItemSchema,
+  orderReviewItemSchema,
+} from '@/lib/schema/deliveries'
+import {
   ledgerEntryTypeSchema,
   messageTypeSchema,
   offerStatusSchema,
@@ -447,6 +451,8 @@ export const orderDetailDataSchema = z.object({
   offers: z.array(orderOfferItemSchema),
   activeOffer: orderOfferItemSchema.nullable(),
   messagesPreview: z.array(orderMessagePreviewSchema),
+  deliveries: z.array(orderDeliveryItemSchema).optional(),
+  review: orderReviewItemSchema.nullable().optional(),
 })
 export type OrderDetailData = z.infer<typeof orderDetailDataSchema>
 

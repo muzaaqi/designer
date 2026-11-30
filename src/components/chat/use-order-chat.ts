@@ -40,6 +40,7 @@ export interface UseOrderChatOptions {
   initialUnreadCount: number
   initialMessages: readonly OrderMessagePreview[]
   onUnreadCountChange?: (count: number) => void
+  onRevisionNoteReceived?: () => void
 }
 
 export interface UseOrderChatResult {
@@ -183,6 +184,7 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
     initialUnreadCount,
     initialMessages,
     onUnreadCountChange,
+    onRevisionNoteReceived,
   } = options
 
   const queryClient = useQueryClient()
@@ -246,6 +248,8 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
   const wsRef = useRef<WebSocket | null>(null)
   const onUnreadRef = useRef(onUnreadCountChange)
   onUnreadRef.current = onUnreadCountChange
+  const onRevisionNoteRef = useRef(onRevisionNoteReceived)
+  onRevisionNoteRef.current = onRevisionNoteReceived
 
   useEffect(() => {
     setLiveDesignerLastSeenAt(snapshot.designerLastSeenAt)
@@ -432,6 +436,10 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
               messages: reconciled,
             }
           })
+
+          if (isIncoming && event.message.messageType === 'revision_note') {
+            onRevisionNoteRef.current?.()
+          }
 
           if (isIncoming && document.visibilityState === 'visible') {
             trySendOverSocket(
