@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RouterContextProvider } from '@tanstack/react-router'
 import { describe, expect, it } from 'bun:test'
+import { getRouter } from '@/router'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { OrderDeliveriesPanel } from '@/components/orders/order-deliveries-panel'
+import { OrderReviewPanel } from '@/components/orders/order-review-panel'
 import {
   approveOrderDesignInputSchema,
   computeOrderDeadline,
@@ -1191,5 +1199,324 @@ describe('Task 3: Atomic Approval, Escrow Release, Download Unlock, Reviews & Se
     ])
   })
 })
+
+function renderDeliveriesWithRouter(
+  node: ReturnType<typeof createElement>,
+): string {
+  return renderToStaticMarkup(
+    createElement(QueryClientProvider, {
+      client: new QueryClient(),
+      children: createElement(RouterContextProvider, {
+        router: getRouter(),
+        children: createElement(TooltipProvider, {
+          children: node,
+        }),
+      }),
+    }),
+  )
+}
+
+function findButtonTagForLabel(html: string, label: string): string {
+  const idx = html.indexOf(label)
+  expect(idx).toBeGreaterThan(-1)
+  const before = html.slice(0, idx)
+  const openIdx = before.lastIndexOf('<button')
+  expect(openIdx).toBeGreaterThan(-1)
+  const closeTagIdx = before.indexOf('>', openIdx)
+  expect(closeTagIdx).toBeGreaterThan(openIdx)
+  return before.slice(openIdx, closeTagIdx + 1)
+}
+
+function makeOrderDetailFixture(overrides?: {
+  role?: 'client' | 'designer'
+  status?:
+    | 'consultation'
+    | 'in_progress'
+    | 'delivered'
+    | 'revision_requested'
+    | 'completed'
+  revisionsUsed?: number
+  maxRevisions?: number | null
+  deliveries?: Array<{
+    id: string
+    orderId: string
+    versionNumber: number
+    versionLabel: string
+    previewKeys: string[]
+    signedPreviewUrls: string[]
+    finalFileKeys: string[]
+    signedFinalUrls: string[]
+    designerNotes: string | null
+    isFinalApproved: boolean
+    createdAt: string
+  }>
+  review?: {
+    id: string
+    orderId: string
+    clientId: string
+    designerId: string
+    rating: number
+    comment: string | null
+    createdAt: string
+  } | null
+}) {
+  const status = overrides?.status ?? 'delivered'
+  return orderDetailDataSchema.parse({
+    role: overrides?.role ?? 'client',
+    effectiveStatus: status,
+    appliedExpiresAt: '2026-12-01T09:00:00.000Z',
+    unreadCount: 0,
+    order: {
+      id: 'ord-1',
+      briefId: 'brf-1',
+      clientId: 'cli-1',
+      clientName: 'Dina',
+      clientAvatarUrl: null,
+      designerId: 'des-1',
+      designerProfileId: 'prof-1',
+      designerName: 'Arunika Studio',
+      designerAvatarUrl: null,
+      designerLastSeenAt: null,
+      status,
+      declineReason: null,
+      activeOfferId: 'off-1',
+      workStartedAt:
+        status === 'consultation' ? null : '2026-11-29T09:00:00.000Z',
+      deadlineAt:
+        status === 'consultation' ? null : '2026-12-04T09:00:00.000Z',
+      paymentExpiresAt: null,
+      completedAt:
+        status === 'completed' ? '2026-11-30T11:00:00.000Z' : null,
+      revisionsUsed: overrides?.revisionsUsed ?? 0,
+      createdAt: '2026-11-28T09:00:00.000Z',
+      updatedAt: '2026-11-30T09:00:00.000Z',
+    },
+    brief: {
+      id: 'brf-1',
+      roomCategory: 'living_room',
+      lengthM: 5,
+      widthM: 4,
+      ceilingHeightM: 3,
+      floorAreaM2: 20,
+      roomPhotoKeys: [],
+      signedPhotoUrls: [],
+      sketchKey: null,
+      signedSketchUrl: null,
+      stylePreference: 'Japandi',
+      budgetMin: 3_000_000,
+      budgetMax: 6_000_000,
+      constraintsNotes: null,
+      inspirationUrls: [],
+      createdAt: '2026-11-28T09:00:00.000Z',
+    },
+    offers: [
+      {
+        id: 'off-1',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 5_000_000,
+        durationDays: 5,
+        deliverables: ['Denah 2D', 'Render 3D'],
+        maxRevisions:
+          overrides?.maxRevisions === undefined ? 2 : overrides.maxRevisions,
+        status: 'accepted',
+        expiresAt: '2026-11-29T09:00:00.000Z',
+        createdAt: '2026-11-28T10:00:00.000Z',
+      },
+    ],
+    activeOffer: {
+      id: 'off-1',
+      orderId: 'ord-1',
+      designerId: 'des-1',
+      price: 5_000_000,
+      durationDays: 5,
+      deliverables: ['Denah 2D', 'Render 3D'],
+      maxRevisions:
+        overrides?.maxRevisions === undefined ? 2 : overrides.maxRevisions,
+      status: 'accepted',
+      expiresAt: '2026-11-29T09:00:00.000Z',
+      createdAt: '2026-11-28T10:00:00.000Z',
+    },
+    messagesPreview: [],
+    deliveries: overrides?.deliveries ?? [],
+    review: overrides?.review ?? null,
+  })
+}
+
+describe('Task 4: Delivery Workspace UI & Verified Review Panel', () => {
+  it('renders Mulai Kerjakan CTA for Designer in consultation and waiting state for Client', () => {
+    const designerHtml = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'designer',
+          status: 'consultation',
+        }),
+      }),
+    )
+    expect(designerHtml).toContain('Mulai Kerjakan')
+    expect(designerHtml).toContain('5 hari')
+    expect(designerHtml).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+
+    const clientHtml = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'client',
+          status: 'consultation',
+        }),
+      }),
+    )
+    expect(clientHtml).not.toContain('Mulai Kerjakan')
+    expect(clientHtml).toContain('escrow')
+  })
+
+  it('renders WebP preview and untouched final file uploader for Designer when in_progress or revision_requested', () => {
+    const html = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'designer',
+          status: 'in_progress',
+        }),
+      }),
+    )
+    expect(html).toContain('Kirim Versi Desain')
+    expect(html).toContain('Tandai sebagai versi Final')
+    expect(html).toContain('WebP')
+    expect(html).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+  })
+
+  it('renders locked final deliverables, quota counter, and enabled approval on delivered; disables revision on exhausted quota while keeping approval active', () => {
+    const sampleDelivery = {
+      id: 'del-1',
+      orderId: 'ord-1',
+      versionNumber: 1,
+      versionLabel: 'v1',
+      previewKeys: ['orders/ord-1/delivery_preview/des-1/11111111-render.webp'],
+      signedPreviewUrls: [
+        'https://signed.example.com/orders/ord-1/delivery_preview/des-1/11111111-render.webp',
+      ],
+      finalFileKeys: ['orders/ord-1/delivery_final/des-1/11111111-paket.zip'],
+      signedFinalUrls: [],
+      designerNotes: 'Render konsep ruang keluarga.',
+      isFinalApproved: false,
+      createdAt: '2026-11-30T09:00:00.000Z',
+    }
+
+    const openQuotaHtml = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'client',
+          status: 'delivered',
+          revisionsUsed: 0,
+          maxRevisions: 2,
+          deliveries: [sampleDelivery],
+        }),
+      }),
+    )
+    expect(openQuotaHtml).toContain('v1')
+    expect(openQuotaHtml).toContain('Revisi terpakai: 0 dari 2')
+    expect(openQuotaHtml).toContain('File resolusi penuh')
+    expect(openQuotaHtml).toContain('Terkunci hingga desain disetujui')
+    expect(openQuotaHtml).toContain('paket.zip')
+    expect(openQuotaHtml).not.toContain('delivery_final/des-1/11111111-paket.zip')
+    expect(openQuotaHtml).toContain('Minta Revisi')
+    expect(openQuotaHtml).toContain('Setujui Desain')
+
+    const exhaustedHtml = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'client',
+          status: 'delivered',
+          revisionsUsed: 2,
+          maxRevisions: 2,
+          deliveries: [sampleDelivery],
+        }),
+      }),
+    )
+    expect(exhaustedHtml).toContain('Kuota revisi habis')
+    const revisionBtnTag = findButtonTagForLabel(exhaustedHtml, 'Minta Revisi')
+    expect(revisionBtnTag).toContain(' disabled=""')
+    const approveBtnTag = findButtonTagForLabel(exhaustedHtml, 'Setujui Desain')
+    expect(approveBtnTag).not.toContain(' disabled=""')
+    expect(approveBtnTag).not.toContain('data-disabled')
+  })
+
+  it('unlocks final file download URLs and shows Disetujui sebagai Final when order is completed', () => {
+    const completedHtml = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'client',
+          status: 'completed',
+          deliveries: [
+            {
+              id: 'del-2',
+              orderId: 'ord-1',
+              versionNumber: 2,
+              versionLabel: 'Final',
+              previewKeys: [
+                'orders/ord-1/delivery_preview/des-1/22222222-final.webp',
+              ],
+              signedPreviewUrls: [
+                'https://signed.example.com/orders/ord-1/delivery_preview/des-1/22222222-final.webp',
+              ],
+              finalFileKeys: [
+                'orders/ord-1/delivery_final/des-1/22222222-final.zip',
+              ],
+              signedFinalUrls: [
+                'https://signed.example.com/orders/ord-1/delivery_final/des-1/22222222-final.zip',
+              ],
+              designerNotes: 'Paket final lengkap.',
+              isFinalApproved: true,
+              createdAt: '2026-11-30T10:00:00.000Z',
+            },
+          ],
+        }),
+      }),
+    )
+
+    expect(completedHtml).toContain('Disetujui sebagai Final')
+    expect(completedHtml).toContain(
+      'href="https://signed.example.com/orders/ord-1/delivery_final/des-1/22222222-final.zip"',
+    )
+    expect(completedHtml).toContain('final.zip')
+    expect(completedHtml).not.toContain('Terkunci hingga desain disetujui')
+  })
+
+  it('renders OrderReviewPanel star picker for unreviewed Client completed order and read-only card once reviewed', () => {
+    const formHtml = renderDeliveriesWithRouter(
+      createElement(OrderReviewPanel, {
+        orderId: 'ord-1',
+        status: 'completed',
+        isDesigner: false,
+        review: null,
+      }),
+    )
+    expect(formHtml).toContain('Beri 1 bintang')
+    expect(formHtml).toContain('Beri 5 bintang')
+    expect(formHtml).toContain('Kirim Ulasan')
+    expect(formHtml).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+
+    const reviewedHtml = renderDeliveriesWithRouter(
+      createElement(OrderReviewPanel, {
+        orderId: 'ord-1',
+        status: 'completed',
+        isDesigner: false,
+        review: {
+          id: 'rev-1',
+          orderId: 'ord-1',
+          clientId: 'cli-1',
+          designerId: 'des-1',
+          rating: 4,
+          comment: 'Hasil sangat rapi dan komunikasi responsif.',
+          createdAt: '2026-11-30T12:00:00.000Z',
+        },
+      }),
+    )
+    expect(reviewedHtml).toContain('4 dari 5 bintang')
+    expect(reviewedHtml).toContain('Hasil sangat rapi dan komunikasi responsif.')
+    expect(reviewedHtml).not.toContain('Kirim Ulasan')
+    expect(reviewedHtml).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+  })
+})
+
 
 
