@@ -614,4 +614,20 @@ describe('Task 3: Spatial Brief Builder UI, Form Steps & Resilience Boundaries',
   })
 })
 
+describe('Task 4: /apply/$designerId Route & Navigation', () => {
+  test('enforces client role guard, loads init data, and configures skeleton/error boundaries in src/routes/apply.$designerId.tsx', () => {
+    const routeSource = readFileSync(
+      resolve(process.cwd(), 'src/routes/apply.$designerId.tsx'),
+      'utf8',
+    )
+    expect(routeSource).toContain("createFileRoute('/apply/$designerId')")
+    expect(routeSource).toContain('requireAuthBeforeLoad')
+    expect(routeSource).toContain("allowedRoles: ['client']")
+    expect(routeSource).toContain('getBriefBuilderInitFn')
+    expect(routeSource).toContain('pendingComponent: BriefSkeleton')
+    expect(routeSource).toContain('errorComponent: BriefErrorBoundary')
+  })
+})
+
+
 

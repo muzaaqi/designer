@@ -64,13 +64,13 @@
 
 ## Fase 5 — Spatial Brief Builder (`/apply/$designerId`)
 
-- [ ] Buat skema Zod isomorfik untuk form 3 langkah di `src/lib/schema/brief.ts` (`FR-07`–`FR-09`)
-- [ ] Bangun route `/apply/$designerId` (`max-w-4xl`, fokus tanpa bottom navigation) memakai TanStack Form:
+- [x] Buat skema Zod isomorfik untuk form 3 langkah di `src/lib/schema/brief.ts` (`FR-07`–`FR-09`)
+- [x] Bangun route `/apply/$designerId` (`max-w-4xl`, fokus tanpa bottom navigation) memakai TanStack Form:
   - Langkah 1: Kategori ruangan + dimensi `panjang × lebar × tinggi` (meter) dengan hitung luas lantai otomatis
   - Langkah 2: Upload minimal 2 foto kondisi ruang asli ke R2 (kompresi WebP browser) + sketsa/denah opsional
   - Langkah 3: Gaya desain, rentang anggaran opsional, catatan/kendala ruangan, serta pemilih inspirasi tersimpan dari **Favorit**
-- [ ] Buat mutasi transaksi server untuk menyimpan `briefs` dan `orders` (`applied`), lalu mengarahkan Client ke `/orders/$orderId`
-- [ ] Tambah unit test validasi 3 langkah, kalkulasi luas, dan inisialisasi order `applied`
+- [x] Buat mutasi transaksi server untuk menyimpan `briefs` dan `orders` (`applied`), lalu mengarahkan Client ke `/orders/$orderId`
+- [x] Tambah unit test validasi 3 langkah, kalkulasi luas, dan inisialisasi order `applied`
 
 ---
 
