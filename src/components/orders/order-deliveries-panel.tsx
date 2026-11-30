@@ -103,6 +103,202 @@ const ACTIVE_WORKSPACE_STATUSES = new Set([
   'completed',
 ])
 
+export interface RevisionModalActionParams {
+  orderId: string
+  revisionNote: string
+  isBusy: boolean
+  submitFn: (payload: {
+    orderId: string
+    revisionNote: string
+  }) => Promise<unknown>
+  setModalError: (message: string | null) => void
+  onCommitted: () => Promise<void> | void
+}
+
+async function executeModalAsync(params: {
+  isBusy: boolean
+  fallbackError: string
+  setModalError: (message: string | null) => void
+  run: () => Promise<void>
+  onCommitted: () => Promise<void> | void
+}): Promise<boolean> {
+  if (params.isBusy) {
+    return false
+  }
+  params.setModalError(null)
+  try {
+    await params.run()
+    await params.onCommitted()
+    return true
+  } catch (err) {
+    params.setModalError(err instanceof Error ? err.message : params.fallbackError)
+    return false
+  }
+}
+
+/** Validates revision notes locally, prevents double-submission, and routes failures into modal error state. */
+export async function runRevisionModalAction(
+  params: RevisionModalActionParams,
+): Promise<boolean> {
+  if (params.isBusy) {
+    return false
+  }
+  const parsed = requestOrderRevisionInputSchema.safeParse({
+    orderId: params.orderId,
+    revisionNote: params.revisionNote,
+  })
+  if (!parsed.success) {
+    params.setModalError(
+      parsed.error.issues[0]?.message ||
+        'Tulis catatan revisi yang jelas terlebih dahulu.',
+    )
+    return false
+  }
+
+  return executeModalAsync({
+    isBusy: params.isBusy,
+    fallbackError: 'Gagal mengirim catatan revisi.',
+    setModalError: params.setModalError,
+    run: async () => {
+      await params.submitFn(parsed.data)
+    },
+    onCommitted: params.onCommitted,
+  })
+}
+
+export interface ApproveModalActionParams {
+  orderId: string
+  deliveryId?: string
+  isBusy: boolean
+  submitFn: (payload: {
+    orderId: string
+    deliveryId?: string
+  }) => Promise<unknown>
+  setModalError: (message: string | null) => void
+  onCommitted: () => Promise<void> | void
+}
+
+/** Prevents double-approval and displays server rejections visibly inside the approval modal. */
+export async function runApproveModalAction(
+  params: ApproveModalActionParams,
+): Promise<boolean> {
+  return executeModalAsync({
+    isBusy: params.isBusy,
+    fallbackError: 'Gagal menyetujui hasil desain.',
+    setModalError: params.setModalError,
+    run: async () => {
+      await params.submitFn({
+        orderId: params.orderId,
+        deliveryId: params.deliveryId,
+      })
+    },
+    onCommitted: params.onCommitted,
+  })
+}
+
+export interface RevisionRequestDialogBodyProps {
+  summaryLabel: string
+  revisionNote: string
+  onRevisionNoteChange: (value: string) => void
+  errorMessage: string | null
+  isSubmitting: boolean
+  onCancel: () => void
+  onSubmit: () => void
+}
+
+/** Renders the revision note composer and inline modal error alert inside `<DialogContent>`. */
+export function RevisionRequestDialogBody({
+  summaryLabel,
+  revisionNote,
+  onRevisionNoteChange,
+  errorMessage,
+  isSubmitting,
+  onCancel,
+  onSubmit,
+}: RevisionRequestDialogBodyProps) {
+  return (
+    <div className="flex flex-col gap-4">
+      {errorMessage && (
+        <Alert variant="destructive">
+          <AlertCircleIcon />
+          <AlertTitle>Catatan revisi belum dapat dikirim</AlertTitle>
+          <AlertDescription>{errorMessage}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="revision-note-textarea">
+          Catatan Revisi untuk Desainer
+        </Label>
+        <p className="text-xs text-muted-foreground">{summaryLabel}</p>
+        <Textarea
+          id="revision-note-textarea"
+          rows={4}
+          maxLength={MAX_REVISION_NOTE_LENGTH}
+          value={revisionNote}
+          disabled={isSubmitting}
+          onChange={(event) => onRevisionNoteChange(event.target.value)}
+          placeholder="Sebutkan detail bagian desain yang perlu disesuaikan..."
+        />
+      </div>
+
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isSubmitting}
+          onClick={onCancel}
+        >
+          Batal
+        </Button>
+        <Button type="button" disabled={isSubmitting} onClick={onSubmit}>
+          {isSubmitting ? (
+            <LoaderCircleIcon
+              data-icon="inline-start"
+              className="animate-spin"
+            />
+          ) : null}
+          Kirim Catatan Revisi
+        </Button>
+      </DialogFooter>
+    </div>
+  )
+}
+
+export interface ApproveDesignDialogBodyProps {
+  offerPrice: number | null
+  errorMessage: string | null
+  isSubmitting: boolean
+}
+
+/** Renders escrow release summary and inline error alert inside `<AlertDialogContent>`. */
+export function ApproveDesignDialogBody({
+  offerPrice,
+  errorMessage,
+  isSubmitting,
+}: ApproveDesignDialogBodyProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      {errorMessage && (
+        <Alert variant="destructive">
+          <AlertCircleIcon />
+          <AlertTitle>Persetujuan belum berhasil</AlertTitle>
+          <AlertDescription>{errorMessage}</AlertDescription>
+        </Alert>
+      )}
+      {offerPrice !== null && (
+        <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-foreground">
+          Nilai dana escrow yang dilepas:{' '}
+          <span className="font-semibold tabular-nums">
+            {formatBriefCurrency(offerPrice)}
+          </span>
+          {isSubmitting ? ' (sedang diproses...)' : ''}
+        </p>
+      )}
+    </div>
+  )
+}
+
 const deliveryDateFormatter = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -145,7 +341,9 @@ export function OrderDeliveriesPanel({
 
   const [revisionOpen, setRevisionOpen] = useState(false)
   const [revisionNote, setRevisionNote] = useState('')
+  const [revisionError, setRevisionError] = useState<string | null>(null)
   const [approveOpen, setApproveOpen] = useState(false)
+  const [approveError, setApproveError] = useState<string | null>(null)
   const [zoomedPreview, setZoomedPreview] = useState<{
     url: string
     label: string
@@ -165,7 +363,9 @@ export function OrderDeliveriesPanel({
     setMarkAsFinal(false)
     setRevisionOpen(false)
     setRevisionNote('')
+    setRevisionError(null)
     setApproveOpen(false)
+    setApproveError(null)
     setStagedPreviews((prev) => {
       for (const item of prev) revokeStagedPreviewUrl(item.localPreviewUrl)
       return []
@@ -200,6 +400,7 @@ export function OrderDeliveriesPanel({
     fn: () => Promise<void>,
     options?: { invalidateChat?: boolean },
   ) => {
+    if (busyAction !== null) return
     setBusyAction(action)
     setActionError(null)
     try {
@@ -347,39 +548,50 @@ export function OrderDeliveriesPanel({
   }
 
   const handleSubmitRevision = () => {
-    const parsed = requestOrderRevisionInputSchema.safeParse({
-      orderId: data.order.id,
-      revisionNote,
-    })
-    if (!parsed.success) {
-      setActionError(
-        parsed.error.issues[0]?.message ||
-          'Tulis catatan revisi yang jelas terlebih dahulu.',
-      )
-      return
-    }
-
-    void runMutation(
-      'requestRevision',
-      async () => {
-        await requestOrderRevisionFn({ data: parsed.data })
-        setRevisionOpen(false)
-        setRevisionNote('')
-      },
-      { invalidateChat: true },
-    )
+    void (async () => {
+      if (busyAction !== null) return
+      setBusyAction('requestRevision')
+      try {
+        await runRevisionModalAction({
+          orderId: data.order.id,
+          revisionNote,
+          isBusy: false,
+          submitFn: (payload) => requestOrderRevisionFn({ data: payload }),
+          setModalError: setRevisionError,
+          onCommitted: async () => {
+            setRevisionOpen(false)
+            setRevisionNote('')
+            setRevisionError(null)
+            await onActionSuccess?.({ invalidateChat: true })
+          },
+        })
+      } finally {
+        setBusyAction(null)
+      }
+    })()
   }
 
   const handleApproveDesign = () => {
-    void runMutation('approveDesign', async () => {
-      await approveOrderDesignFn({
-        data: {
+    void (async () => {
+      if (busyAction !== null) return
+      setBusyAction('approveDesign')
+      try {
+        await runApproveModalAction({
           orderId: data.order.id,
           deliveryId: latestDelivery?.id,
-        },
-      })
-      setApproveOpen(false)
-    })
+          isBusy: false,
+          submitFn: (payload) => approveOrderDesignFn({ data: payload }),
+          setModalError: setApproveError,
+          onCommitted: async () => {
+            setApproveOpen(false)
+            setApproveError(null)
+            await onActionSuccess?.({ invalidateChat: false })
+          },
+        })
+      } finally {
+        setBusyAction(null)
+      }
+    })()
   }
 
   const handleOnDemandFinalDownload = (objectKey: string) => {
@@ -731,7 +943,13 @@ export function OrderDeliveriesPanel({
                       Minta Revisi
                     </Button>
                   ) : (
-                    <Dialog open={revisionOpen} onOpenChange={setRevisionOpen}>
+                    <Dialog
+                      open={revisionOpen}
+                      onOpenChange={(open) => {
+                        setRevisionOpen(open)
+                        if (!open) setRevisionError(null)
+                      }}
+                    >
                       <DialogTrigger
                         render={
                           <Button
@@ -753,50 +971,32 @@ export function OrderDeliveriesPanel({
                           </DialogDescription>
                         </DialogHeader>
 
-                        <div className="flex flex-col gap-1.5">
-                          <Label htmlFor="revision-note-textarea">
-                            Catatan Revisi untuk Desainer
-                          </Label>
-                          <Textarea
-                            id="revision-note-textarea"
-                            rows={4}
-                            maxLength={MAX_REVISION_NOTE_LENGTH}
-                            value={revisionNote}
-                            onChange={(event) =>
-                              setRevisionNote(event.target.value)
-                            }
-                            placeholder="Sebutkan detail bagian desain yang perlu disesuaikan..."
-                          />
-                        </div>
-
-                        <DialogFooter>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={busyAction !== null}
-                            onClick={() => setRevisionOpen(false)}
-                          >
-                            Batal
-                          </Button>
-                          <Button
-                            type="button"
-                            disabled={busyAction !== null}
-                            onClick={handleSubmitRevision}
-                          >
-                            {busyAction === 'requestRevision' ? (
-                              <LoaderCircleIcon
-                                data-icon="inline-start"
-                                className="animate-spin"
-                              />
-                            ) : null}
-                            Kirim Catatan Revisi
-                          </Button>
-                        </DialogFooter>
+                        <RevisionRequestDialogBody
+                          summaryLabel={revisionQuota.summaryLabel}
+                          revisionNote={revisionNote}
+                          onRevisionNoteChange={(nextValue) => {
+                            setRevisionNote(nextValue)
+                            if (revisionError) setRevisionError(null)
+                          }}
+                          errorMessage={revisionError}
+                          isSubmitting={busyAction === 'requestRevision'}
+                          onCancel={() => {
+                            setRevisionOpen(false)
+                            setRevisionError(null)
+                          }}
+                          onSubmit={handleSubmitRevision}
+                        />
                       </DialogContent>
                     </Dialog>
                   )}
 
-                  <AlertDialog open={approveOpen} onOpenChange={setApproveOpen}>
+                  <AlertDialog
+                    open={approveOpen}
+                    onOpenChange={(open) => {
+                      setApproveOpen(open)
+                      if (!open) setApproveError(null)
+                    }}
+                  >
                     <AlertDialogTrigger
                       render={
                         <Button type="button" disabled={busyAction !== null}>
@@ -816,8 +1016,18 @@ export function OrderDeliveriesPanel({
                             : 'Menyetujui desain akan menyelesaikan pesanan, melepaskan dana escrow ke desainer, dan membuka unduhan file resolusi penuh.'}
                         </AlertDialogDescription>
                       </AlertDialogHeader>
+
+                      <ApproveDesignDialogBody
+                        offerPrice={data.activeOffer?.price ?? null}
+                        errorMessage={approveError}
+                        isSubmitting={busyAction === 'approveDesign'}
+                      />
+
                       <AlertDialogFooter>
-                        <AlertDialogCancel disabled={busyAction !== null}>
+                        <AlertDialogCancel
+                          disabled={busyAction !== null}
+                          onClick={() => setApproveError(null)}
+                        >
                           Periksa Ulang
                         </AlertDialogCancel>
                         <AlertDialogAction

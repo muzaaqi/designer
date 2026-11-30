@@ -7,7 +7,13 @@ import { RouterContextProvider } from '@tanstack/react-router'
 import { describe, expect, it } from 'bun:test'
 import { getRouter } from '@/router'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { OrderDeliveriesPanel } from '@/components/orders/order-deliveries-panel'
+import {
+  ApproveDesignDialogBody,
+  OrderDeliveriesPanel,
+  RevisionRequestDialogBody,
+  runApproveModalAction,
+  runRevisionModalAction,
+} from '@/components/orders/order-deliveries-panel'
 import { OrderReviewPanel } from '@/components/orders/order-review-panel'
 import { OrderDetailView } from '@/components/orders/order-detail-view'
 import { getExploreDesignersLogic } from '@/server/services/explore'
@@ -1681,6 +1687,92 @@ describe('Task 5: Workspace Integration (/orders/$orderId) & Cross-Surface Revie
     expect(exploreCards[0]?.reviewCount).toBe(1)
   })
 })
+
+describe('Final Review Fix (Important 1)', () => {
+  it('routes validation and server failures to visible inline modal errors inside revision and approval dialogs without hiding behind backdrop', async () => {
+    const revModalHtml = renderDeliveriesWithRouter(
+      createElement(RevisionRequestDialogBody, {
+        summaryLabel: 'Revisi terpakai: 0 dari 2',
+        revisionNote: 'hai',
+        onRevisionNoteChange: () => {},
+        errorMessage: 'Catatan revisi minimal 5 karakter.',
+        isSubmitting: false,
+        onCancel: () => {},
+        onSubmit: () => {},
+      }),
+    )
+    expect(revModalHtml).toContain('Catatan revisi minimal 5 karakter.')
+    expect(revModalHtml).toContain('data-slot="alert"')
+
+    const appModalHtml = renderDeliveriesWithRouter(
+      createElement(ApproveDesignDialogBody, {
+        offerPrice: 5_000_000,
+        errorMessage: 'Koneksi ke server terputus. Coba ulangi.',
+        isSubmitting: false,
+      }),
+    )
+    expect(appModalHtml).toContain('Koneksi ke server terputus. Coba ulangi.')
+    expect(appModalHtml).toContain('data-slot="alert"')
+
+    let modalError: string | null = null
+    let closed = false
+    let clearedNote = false
+    await runRevisionModalAction({
+      orderId: 'ord-1',
+      revisionNote: 'hai',
+      isBusy: false,
+      submitFn: async () => {
+        throw new Error('should not call server on invalid note')
+      },
+      setModalError: (msg) => {
+        modalError = msg
+      },
+      onCommitted: async () => {
+        closed = true
+        clearedNote = true
+      },
+    })
+    expect(modalError as string | null).toContain('minimal 5 karakter')
+    expect(closed).toBe(false)
+    expect(clearedNote).toBe(false)
+
+    // Re-entrancy guard skips duplicate submissions while busy
+    let busySubmitCalls = 0
+    await runApproveModalAction({
+      orderId: 'ord-1',
+      deliveryId: 'del-1',
+      isBusy: true,
+      submitFn: async () => {
+        busySubmitCalls += 1
+      },
+      setModalError: (msg) => {
+        modalError = msg
+      },
+      onCommitted: async () => {},
+    })
+    expect(busySubmitCalls).toBe(0)
+
+    // Server error during approval surfaces inline in modalError without dismissing modal
+    let approveClosed = false
+    await runApproveModalAction({
+      orderId: 'ord-1',
+      deliveryId: 'del-1',
+      isBusy: false,
+      submitFn: async () => {
+        throw new Error('Status pesanan sudah berubah.')
+      },
+      setModalError: (msg) => {
+        modalError = msg
+      },
+      onCommitted: async () => {
+        approveClosed = true
+      },
+    })
+    expect(modalError as string | null).toBe('Status pesanan sudah berubah.')
+    expect(approveClosed).toBe(false)
+  })
+})
+
 
 
 
