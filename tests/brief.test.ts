@@ -629,5 +629,82 @@ describe('Task 4: /apply/$designerId Route & Navigation', () => {
   })
 })
 
+describe('Final Review Fixes (Important Findings)', () => {
+  test('BriefCardPreview uses theme-safe card surface instead of unreadable light-beige background in Dark Mode', async () => {
+    const { BriefCardPreview } = await import(
+      '@/components/brief/brief-card-preview'
+    )
+    const html = renderBriefWithRouter(
+      createElement(BriefCardPreview, {
+        designerName: 'Nadia Kusuma Studio',
+        values: makeValidFormValues(),
+      }),
+    )
+
+    expect(html).toContain('data-tone="default"')
+    expect(html).not.toContain('data-tone="beige"')
+  })
+
+  test('BriefStepRoom supports 0.01 decimal step and draft string state for sub-1m dimensions', async () => {
+    const { BriefStepRoom } = await import(
+      '@/components/brief/brief-step-room'
+    )
+    const html = renderBriefWithRouter(
+      createElement(BriefStepRoom, {
+        roomCategory: 'corridor',
+        lengthM: 0.85,
+        widthM: 3.25,
+        ceilingHeightM: 2.8,
+        onChangeRoomCategory: () => {},
+        onChangeDimension: () => {},
+      }),
+    )
+
+    expect(html).toContain('step="0.01"')
+    expect(html).toContain('inputMode="decimal"')
+
+    const stepRoomSource = readFileSync(
+      resolve(process.cwd(), 'src/components/brief/brief-step-room.tsx'),
+      'utf8',
+    )
+    expect(stepRoomSource).toContain('useState')
+  })
+
+  test('BriefBuilderView guards Enter-key submission on Steps 1 and 2 before advancing', () => {
+    const builderSource = readFileSync(
+      resolve(process.cwd(), 'src/components/brief/brief-builder-view.tsx'),
+      'utf8',
+    )
+    expect(builderSource).toMatch(
+      /onSubmit=\{[\s\S]*?if\s*\(\s*currentStep\s*<\s*3\s*\)[\s\S]*?handleNextStep\(\)/,
+    )
+  })
+
+  test('rejects floor areas exceeding numeric(6,2) limit and IDR budgets exceeding PostgreSQL int4 limit', () => {
+    const overflowArea = validateBriefStep(
+      1,
+      makeValidFormValues({ lengthM: 100, widthM: 100 }),
+    )
+    expect(overflowArea).not.toBeNull()
+    expect(overflowArea).toContain('9.999,99')
+
+    expect(
+      validateBriefStep(1, makeValidFormValues({ lengthM: 99, widthM: 99 })),
+    ).toBeNull()
+
+    const overflowBudget = validateBriefStep(
+      3,
+      makeValidFormValues({ budgetMax: 2_200_000_000 }),
+    )
+    expect(overflowBudget).not.toBeNull()
+    expect(overflowBudget).toContain('2.147.483.647')
+
+    expect(
+      validateBriefStep(3, makeValidFormValues({ budgetMax: 2_000_000_000 })),
+    ).toBeNull()
+  })
+})
+
+
 
 

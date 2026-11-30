@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { RulerIcon } from 'lucide-react'
 import { ROOM_CATEGORIES } from '@/lib/schema/domain'
 import type { RoomCategory } from '@/lib/schema/domain'
@@ -27,10 +28,14 @@ const SELECT_CLASS_NAME =
   'flex h-9 w-full rounded-md border border-input bg-popover px-3 py-1 text-base text-popover-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm'
 
 function parseDimensionValue(raw: string): number {
-  const cleaned = raw.trim()
+  const cleaned = raw.trim().replace(',', '.')
   if (!cleaned) return 0
   const parsed = Number(cleaned)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+}
+
+function formatDraftFromProp(value: number): string {
+  return Number.isFinite(value) && value > 0 ? String(value) : ''
 }
 
 /** Step 1: Captures room category and physical dimensions (m) with live floor area (`m²`). */
@@ -42,6 +47,37 @@ export function BriefStepRoom({
   onChangeRoomCategory,
   onChangeDimension,
 }: BriefStepRoomProps) {
+  const [drafts, setDrafts] = useState({
+    lengthM: formatDraftFromProp(lengthM),
+    widthM: formatDraftFromProp(widthM),
+    ceilingHeightM: formatDraftFromProp(ceilingHeightM),
+  })
+
+  useEffect(() => {
+    setDrafts((prev) => ({
+      lengthM:
+        parseDimensionValue(prev.lengthM) === lengthM
+          ? prev.lengthM
+          : formatDraftFromProp(lengthM),
+      widthM:
+        parseDimensionValue(prev.widthM) === widthM
+          ? prev.widthM
+          : formatDraftFromProp(widthM),
+      ceilingHeightM:
+        parseDimensionValue(prev.ceilingHeightM) === ceilingHeightM
+          ? prev.ceilingHeightM
+          : formatDraftFromProp(ceilingHeightM),
+    }))
+  }, [lengthM, widthM, ceilingHeightM])
+
+  const handleDimensionInput = (
+    field: 'lengthM' | 'widthM' | 'ceilingHeightM',
+    rawValue: string,
+  ) => {
+    setDrafts((prev) => ({ ...prev, [field]: rawValue }))
+    onChangeDimension(field, parseDimensionValue(rawValue))
+  }
+
   const floorAreaM2 = calculateFloorAreaM2(lengthM, widthM)
 
   return (
@@ -76,15 +112,13 @@ export function BriefStepRoom({
             id="brief-length-m"
             name="lengthM"
             type="number"
-            step="0.1"
+            inputMode="decimal"
+            step="0.01"
             min="0.5"
             max="100"
-            value={lengthM > 0 ? String(lengthM) : ''}
+            value={drafts.lengthM}
             onChange={(event) =>
-              onChangeDimension(
-                'lengthM',
-                parseDimensionValue(event.target.value),
-              )
+              handleDimensionInput('lengthM', event.target.value)
             }
             placeholder="Contoh: 3.5"
             required
@@ -97,15 +131,13 @@ export function BriefStepRoom({
             id="brief-width-m"
             name="widthM"
             type="number"
-            step="0.1"
+            inputMode="decimal"
+            step="0.01"
             min="0.5"
             max="100"
-            value={widthM > 0 ? String(widthM) : ''}
+            value={drafts.widthM}
             onChange={(event) =>
-              onChangeDimension(
-                'widthM',
-                parseDimensionValue(event.target.value),
-              )
+              handleDimensionInput('widthM', event.target.value)
             }
             placeholder="Contoh: 4.2"
             required
@@ -118,15 +150,13 @@ export function BriefStepRoom({
             id="brief-ceiling-m"
             name="ceilingHeightM"
             type="number"
-            step="0.1"
+            inputMode="decimal"
+            step="0.01"
             min="1.5"
             max="20"
-            value={ceilingHeightM > 0 ? String(ceilingHeightM) : ''}
+            value={drafts.ceilingHeightM}
             onChange={(event) =>
-              onChangeDimension(
-                'ceilingHeightM',
-                parseDimensionValue(event.target.value),
-              )
+              handleDimensionInput('ceilingHeightM', event.target.value)
             }
             placeholder="Contoh: 3.0"
             required

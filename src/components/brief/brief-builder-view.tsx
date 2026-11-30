@@ -481,6 +481,10 @@ export function BriefBuilderView({
         <form
           onSubmit={(event) => {
             event.preventDefault()
+            if (currentStep < 3) {
+              handleNextStep()
+              return
+            }
             void form.handleSubmit()
           }}
         >

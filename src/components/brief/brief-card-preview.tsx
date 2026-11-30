@@ -44,7 +44,7 @@ export function BriefCardPreview({
   const floorAreaM2 = calculateFloorAreaM2(values.lengthM, values.widthM)
 
   return (
-    <Card size="sm" tone="beige">
+    <Card size="sm">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>Ringkasan Brief Card</CardTitle>

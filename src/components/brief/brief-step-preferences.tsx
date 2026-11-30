@@ -1,5 +1,8 @@
 import { BookmarkIcon, CheckIcon } from 'lucide-react'
-import { MAX_BRIEF_INSPIRATIONS } from '@/lib/schema/brief'
+import {
+  MAX_BRIEF_BUDGET_IDR,
+  MAX_BRIEF_INSPIRATIONS,
+} from '@/lib/schema/brief'
 import type {
   BriefFavoriteOption,
   BriefFormValues,
@@ -96,6 +99,7 @@ export function BriefStepPreferences({
               name="budgetMin"
               type="number"
               min="0"
+              max={MAX_BRIEF_BUDGET_IDR}
               step="50000"
               value={values.budgetMin !== null ? String(values.budgetMin) : ''}
               onChange={(event) =>
@@ -114,6 +118,7 @@ export function BriefStepPreferences({
               name="budgetMax"
               type="number"
               min="0"
+              max={MAX_BRIEF_BUDGET_IDR}
               step="50000"
               value={values.budgetMax !== null ? String(values.budgetMax) : ''}
               onChange={(event) =>

@@ -10,6 +10,8 @@ export const MIN_ROOM_DIMENSION_M = 0.5
 export const MAX_ROOM_DIMENSION_M = 100
 export const MIN_CEILING_HEIGHT_M = 1.5
 export const MAX_CEILING_HEIGHT_M = 20
+export const MAX_FLOOR_AREA_M2 = 9999.99
+export const MAX_BRIEF_BUDGET_IDR = 2_147_483_647
 
 const BRIEF_PHOTO_EXTENSIONS = new Set(['webp', 'jpg', 'jpeg', 'png', 'avif'])
 const BRIEF_SKETCH_EXTENSIONS = new Set([
@@ -87,7 +89,7 @@ export function isOwnedBriefObjectKey(
     : BRIEF_SKETCH_EXTENSIONS.has(ext)
 }
 
-export const briefStep1Schema = z.object({
+const briefStep1BaseSchema = z.object({
   roomCategory: roomCategorySchema,
   lengthM: z
     .number('Panjang ruangan harus diisi angka valid.')
@@ -123,6 +125,24 @@ export const briefStep1Schema = z.object({
       `Tinggi plafon maksimal ${MAX_CEILING_HEIGHT_M} meter.`,
     ),
 })
+
+function validateFloorAreaBounds(
+  data: { lengthM: number; widthM: number },
+  ctx: z.RefinementCtx,
+): void {
+  const area = calculateFloorAreaM2(data.lengthM, data.widthM)
+  if (area !== null && area > MAX_FLOOR_AREA_M2) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['widthM'],
+      message: 'Luas lantai ruangan maksimal 9.999,99 m².',
+    })
+  }
+}
+
+export const briefStep1Schema = briefStep1BaseSchema.superRefine(
+  validateFloorAreaBounds,
+)
 export type BriefStep1Input = z.infer<typeof briefStep1Schema>
 
 export const briefStep2Schema = z.object({
@@ -144,6 +164,10 @@ const optionalBudgetInt = z
   .number('Anggaran harus berupa angka bulat rupiah.')
   .int('Anggaran harus berupa bilangan bulat rupiah.')
   .nonnegative('Anggaran tidak boleh bernilai negatif.')
+  .max(
+    MAX_BRIEF_BUDGET_IDR,
+    'Anggaran maksimal Rp 2.147.483.647.',
+  )
   .nullable()
   .optional()
   .default(null)
@@ -199,20 +223,26 @@ export const briefStep3Schema = briefStep3BaseSchema.superRefine(
 )
 export type BriefStep3Input = z.infer<typeof briefStep3Schema>
 
-export const briefFormValuesSchema = briefStep1Schema
+export const briefFormValuesSchema = briefStep1BaseSchema
   .extend(briefStep2Schema.shape)
   .extend(briefStep3BaseSchema.shape)
-  .superRefine(validateBudgetBounds)
+  .superRefine((data, ctx) => {
+    validateFloorAreaBounds(data, ctx)
+    validateBudgetBounds(data, ctx)
+  })
 export type BriefFormValues = z.infer<typeof briefFormValuesSchema>
 
 export const briefSubmissionSchema = z
   .object({
     designerId: z.string().trim().min(1, 'ID desainer wajib diisi.'),
   })
-  .extend(briefStep1Schema.shape)
+  .extend(briefStep1BaseSchema.shape)
   .extend(briefStep2Schema.shape)
   .extend(briefStep3BaseSchema.shape)
-  .superRefine(validateBudgetBounds)
+  .superRefine((data, ctx) => {
+    validateFloorAreaBounds(data, ctx)
+    validateBudgetBounds(data, ctx)
+  })
 export type BriefSubmissionInput = z.infer<typeof briefSubmissionSchema>
 
 /** Target designer summary shown in Brief Builder header, intentionally omitting `startingPrice` (`FR-09`). */
