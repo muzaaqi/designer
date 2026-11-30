@@ -406,6 +406,11 @@ export const orderMessagePreviewSchema = z.object({
   senderName: z.string().min(1),
   messageType: messageTypeSchema,
   content: z.string().min(1),
+  attachmentKey: z.string().nullable().optional(),
+  attachmentName: z.string().nullable().optional(),
+  attachmentMime: z.string().nullable().optional(),
+  attachmentSize: z.number().int().positive().nullable().optional(),
+  signedAttachmentUrl: z.string().nullable().optional(),
   createdAt: z.string().min(1),
   readAt: z.string().nullable(),
 })

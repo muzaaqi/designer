@@ -101,11 +101,11 @@
 
 ## Fase 8 — Real-Time WebSocket Chat + Lampiran File R2 (Di Dalam `/orders/$orderId`)
 
-- [ ] Aktifkan `features: { websocket: true }` pada plugin Nitro di `vite.config.ts` (`AGENTS.md` Rule 11)
-- [ ] Buat WebSocket handler (`defineWebSocketHandler`) untuk room chat per `orderId` dengan autentikasi Better Auth dan pengecekan keanggotaan (`order.clientId` atau `order.designerId`)
-- [ ] Implementasikan persistensi pesan ke tabel `messages`, status online/offline (`last_seen_at`), *read receipts* (`read_at`), riwayat awal via TanStack Query, dan optimistic UI saat kirim pesan
-- [ ] Implementasikan pengiriman gambar (dikompresi WebP) dan dokumen/file (PDF, sketsa, ZIP diunggah utuh via presigned PUT URL ke R2 dan diunduh lewat presigned GET URL terotorisasi) di panel **Chat** pada `/orders/$orderId`
-- [ ] Tambah unit test otorisasi WebSocket/file chat, tipe pesan (`text`, `image`, `file`, `revision_note`), dan `read_at`
+- [x] Aktifkan `features: { websocket: true }` pada plugin Nitro di `vite.config.ts` (`AGENTS.md` Rule 11)
+- [x] Buat WebSocket handler (`defineWebSocketHandler`) untuk room chat per `orderId` dengan autentikasi Better Auth dan pengecekan keanggotaan (`order.clientId` atau `order.designerId`)
+- [x] Implementasikan persistensi pesan ke tabel `messages`, status online/offline (`last_seen_at`), *read receipts* (`read_at`), riwayat awal via TanStack Query, dan optimistic UI saat kirim pesan
+- [x] Implementasikan pengiriman gambar (dikompresi WebP) dan dokumen/file (PDF, sketsa, ZIP diunggah utuh via presigned PUT URL ke R2 dan diunduh lewat presigned GET URL terotorisasi) di panel **Chat** pada `/orders/$orderId`
+- [x] Tambah unit test otorisasi WebSocket/file chat, tipe pesan (`text`, `image`, `file`, `revision_note`), dan `read_at`
 
 ---
 

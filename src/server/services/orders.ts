@@ -159,6 +159,10 @@ export interface DetailSnapshot {
     senderName: string
     messageType: MessageType
     content: string
+    attachmentKey?: string | null
+    attachmentName?: string | null
+    attachmentMime?: string | null
+    attachmentSize?: number | null
     createdAt: Date | string
     readAt: Date | string | null
   }[]
@@ -574,6 +578,10 @@ async function loadDetailSnapshotFromDb(
           senderId: messages.senderId,
           messageType: messages.messageType,
           content: messages.content,
+          attachmentKey: messages.attachmentKey,
+          attachmentName: messages.attachmentName,
+          attachmentMime: messages.attachmentMime,
+          attachmentSize: messages.attachmentSize,
           createdAt: messages.createdAt,
           readAt: messages.readAt,
         })
@@ -602,6 +610,10 @@ async function loadDetailSnapshotFromDb(
     senderName: participantMap.get(msg.senderId)?.name ?? 'Pengguna',
     messageType: msg.messageType,
     content: msg.content,
+    attachmentKey: msg.attachmentKey,
+    attachmentName: msg.attachmentName,
+    attachmentMime: msg.attachmentMime,
+    attachmentSize: msg.attachmentSize,
     createdAt: msg.createdAt,
     readAt: msg.readAt,
   }))
@@ -948,11 +960,28 @@ export async function getOrderDetailLogic(
     },
     offers: serializedOffers,
     activeOffer: serializedActiveOffer,
-    messagesPreview: snapshot.messagesPreview.map((msg) => ({
-      ...msg,
-      createdAt: toIsoRequired(msg.createdAt),
-      readAt: toIsoNullable(msg.readAt),
-    })),
+    messagesPreview: await Promise.all(
+      snapshot.messagesPreview.map(async (msg) => {
+        let signedAttachmentUrl: string | null = null
+        if (r2Ready && msg.messageType === 'image' && msg.attachmentKey) {
+          try {
+            signedAttachmentUrl = await signGet(msg.attachmentKey)
+          } catch {
+            signedAttachmentUrl = null
+          }
+        }
+        return {
+          ...msg,
+          attachmentKey: msg.attachmentKey ?? null,
+          attachmentName: msg.attachmentName ?? null,
+          attachmentMime: msg.attachmentMime ?? null,
+          attachmentSize: msg.attachmentSize ?? null,
+          signedAttachmentUrl,
+          createdAt: toIsoRequired(msg.createdAt),
+          readAt: toIsoNullable(msg.readAt),
+        }
+      }),
+    ),
   })
 }
 

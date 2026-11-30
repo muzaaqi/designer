@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterContextProvider } from '@tanstack/react-router'
 import { getRouter } from '@/router'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -769,10 +770,13 @@ describe('Task 2: Orders Services, Expiry Enforcement & Atomic Mutations', () =>
 
 function renderOrdersWithRouter(node: ReturnType<typeof createElement>): string {
   return renderToStaticMarkup(
-    createElement(RouterContextProvider, {
-      router: getRouter(),
-      children: createElement(TooltipProvider, {
-        children: node,
+    createElement(QueryClientProvider, {
+      client: new QueryClient(),
+      children: createElement(RouterContextProvider, {
+        router: getRouter(),
+        children: createElement(TooltipProvider, {
+          children: node,
+        }),
       }),
     }),
   )

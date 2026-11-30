@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { ArrowLeftIcon, ClipboardListIcon } from 'lucide-react'
 import type { SessionUser } from '@/lib/schema/auth'
@@ -30,6 +31,11 @@ export function OrderDetailView({
   data,
 }: OrderDetailViewProps) {
   const router = useRouter()
+  const [liveUnreadCount, setLiveUnreadCount] = useState(data?.unreadCount ?? 0)
+
+  useEffect(() => {
+    setLiveUnreadCount(data?.unreadCount ?? 0)
+  }, [data?.order.id, data?.unreadCount])
 
   const handleBackToOrders = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (
@@ -93,7 +99,10 @@ export function OrderDetailView({
           </a>
         </div>
 
-        <OrderTimeline data={data} />
+        <OrderTimeline
+          data={data}
+          unreadCountOverride={liveUnreadCount}
+        />
 
         <OrderOfferPanel
           key={data.order.id}
@@ -106,12 +115,17 @@ export function OrderDetailView({
         <OrderBriefCard brief={data.brief} />
 
         <OrderChatPanel
+          orderId={data.order.id}
+          viewerUserId={viewer.id}
+          viewerName={viewer.name}
           role={data.role}
+          orderStatus={data.effectiveStatus}
           designerName={data.order.designerName}
           clientName={data.order.clientName}
           designerLastSeenAt={data.order.designerLastSeenAt}
           unreadCount={data.unreadCount}
           messagesPreview={data.messagesPreview}
+          onUnreadCountChange={setLiveUnreadCount}
         />
       </div>
     </AppShell>

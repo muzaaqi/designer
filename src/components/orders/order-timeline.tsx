@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 
 export interface OrderTimelineProps {
   data: OrderDetailData
+  unreadCountOverride?: number
 }
 
 const TIMELINE_STEPS: readonly {
@@ -122,8 +123,12 @@ function resolveHeaderCountdown(data: OrderDetailData): string | null {
 }
 
 /** Displays counterparty identity, 13-status progression timeline, countdowns, and integrated `#order-chat` anchor. */
-export function OrderTimeline({ data }: OrderTimelineProps) {
+export function OrderTimeline({
+  data,
+  unreadCountOverride,
+}: OrderTimelineProps) {
   const isClient = data.role === 'client'
+  const displayedUnreadCount = unreadCountOverride ?? data.unreadCount
   const counterpartyName = isClient
     ? data.order.designerName
     : data.order.clientName
@@ -164,7 +169,7 @@ export function OrderTimeline({ data }: OrderTimelineProps) {
             >
               <MessageSquareIcon data-icon="inline-start" />
               Chat Pesanan
-              {data.unreadCount > 0 ? ` (${data.unreadCount})` : ''}
+              {displayedUnreadCount > 0 ? ` (${displayedUnreadCount})` : ''}
             </a>
           </div>
         </div>
