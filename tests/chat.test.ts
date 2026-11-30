@@ -1076,3 +1076,160 @@ describe('Task 4: Client R2 Chat Upload, Hook Helpers & Chat UI Components', () 
     expect(lockedComposerHtml).not.toContain('<textarea')
   })
 })
+
+describe('Task 5: /orders/$orderId Integrated Chat Workspace', () => {
+  test('renders interactive real-time OrderChatPanel inside OrderDetailView with max-w-4xl, R2 attachments, terminal lock, and no standalone /chat route', async () => {
+    const { existsSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const { createElement } = await import('react')
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { QueryClient, QueryClientProvider } = await import(
+      '@tanstack/react-query'
+    )
+    const { RouterContextProvider } = await import('@tanstack/react-router')
+    const { getRouter } = await import('@/router')
+    const { TooltipProvider } = await import('@/components/ui/tooltip')
+    const { OrderDetailView } = await import(
+      '@/components/orders/order-detail-view'
+    )
+
+    // No standalone /chat route exists anywhere under src/routes
+    expect(existsSync(resolve(process.cwd(), 'src/routes/chat.tsx'))).toBe(false)
+    expect(
+      existsSync(resolve(process.cwd(), 'src/routes/chat/index.tsx')),
+    ).toBe(false)
+
+    const renderWithProviders = (node: ReturnType<typeof createElement>) =>
+      renderToStaticMarkup(
+        createElement(QueryClientProvider, {
+          client: new QueryClient(),
+          children: createElement(RouterContextProvider, {
+            router: getRouter(),
+            children: createElement(TooltipProvider, {
+              children: node,
+            }),
+          }),
+        }),
+      )
+
+    const clientUser = {
+      id: 'cli-1',
+      name: 'Sinta Client',
+      email: 'sinta@example.com',
+      image: null,
+      role: 'client' as const,
+    }
+
+    const baseDetail = {
+      role: 'client' as const,
+      effectiveStatus: 'consultation' as const,
+      appliedExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      unreadCount: 1,
+      order: {
+        id: 'ord-1',
+        briefId: 'brief-1',
+        clientId: 'cli-1',
+        clientName: 'Sinta Client',
+        clientAvatarUrl: null,
+        designerId: 'des-1',
+        designerProfileId: 'des-prof-1',
+        designerName: 'Nadia Studio',
+        designerAvatarUrl: null,
+        designerLastSeenAt: new Date().toISOString(),
+        status: 'consultation' as const,
+        declineReason: null,
+        activeOfferId: 'off-1',
+        workStartedAt: null,
+        deadlineAt: null,
+        completedAt: null,
+        revisionsUsed: 0,
+        createdAt: '2026-11-30T08:00:00.000Z',
+        updatedAt: '2026-11-30T09:00:00.000Z',
+      },
+      brief: {
+        id: 'brief-1',
+        roomCategory: 'bedroom' as const,
+        lengthM: 3.5,
+        widthM: 4.0,
+        ceilingHeightM: 3.0,
+        floorAreaM2: 14,
+        roomPhotoKeys: ['briefs/cli-1/p1.webp', 'briefs/cli-1/p2.webp'],
+        signedPhotoUrls: [],
+        sketchKey: null,
+        signedSketchUrl: null,
+        stylePreference: 'Japandi',
+        budgetMin: null,
+        budgetMax: null,
+        constraintsNotes: null,
+        inspirationUrls: [],
+        createdAt: '2026-11-30T08:00:00.000Z',
+      },
+      offers: [],
+      activeOffer: {
+        id: 'off-1',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 4_500_000,
+        durationDays: 14,
+        deliverables: ['Denah 2D', 'Render 3D'],
+        maxRevisions: 2,
+        status: 'accepted' as const,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        createdAt: '2026-11-30T08:30:00.000Z',
+      },
+      messagesPreview: [
+        {
+          id: 'msg-doc-1',
+          senderId: 'des-1',
+          senderName: 'Nadia Studio',
+          messageType: 'file' as const,
+          content: 'Berikut PDF denah awal',
+          attachmentKey: 'orders/ord-1/chat_file/des-1/uuid-denah.pdf',
+          attachmentName: 'denah-awal.pdf',
+          attachmentMime: 'application/pdf',
+          attachmentSize: 512_000,
+          signedAttachmentUrl: null,
+          createdAt: '2026-11-30T09:05:00.000Z',
+          readAt: null,
+        },
+      ],
+    }
+
+    const activeHtml = renderWithProviders(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        data: baseDetail,
+      }),
+    )
+
+    expect(activeHtml).toContain('max-w-4xl')
+    expect(activeHtml).not.toContain('aria-label="Navigasi utama"')
+    expect(activeHtml).toContain('id="order-chat"')
+    expect(activeHtml).toContain('Online')
+    expect(activeHtml).toContain('denah-awal.pdf')
+    expect(activeHtml).toContain('Unduh File')
+    expect(activeHtml).toContain('Tulis pesan untuk pesanan ini')
+    expect(activeHtml).toContain('Gambar')
+    expect(activeHtml).toContain('File')
+
+    const closedHtml = renderWithProviders(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        data: {
+          ...baseDetail,
+          effectiveStatus: 'completed',
+          order: {
+            ...baseDetail.order,
+            status: 'completed',
+          },
+        },
+      }),
+    )
+
+    expect(closedHtml).toContain('denah-awal.pdf')
+    expect(closedHtml).toContain('Percakapan ditutup')
+    expect(closedHtml).not.toContain('<textarea')
+  })
+})
