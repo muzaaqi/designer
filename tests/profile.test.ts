@@ -1,6 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createElement } from 'react'
+import type { ReactElement } from 'react'
 import { describe, expect, it } from 'bun:test'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { RouterContextProvider } from '@tanstack/react-router'
+import { getRouter } from '@/router'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { ClientProfileView } from '@/components/profile/client-profile-view'
+import { DesignerProfileView } from '@/components/profile/designer-profile-view'
+import { ProfileErrorBoundary } from '@/components/profile/profile-error-boundary'
+import { ProfileSkeleton } from '@/components/profile/profile-skeleton'
 import { ROOM_CATEGORIES } from '@/lib/schema/domain'
 import {
   DESIGN_STYLE_PRESETS,
@@ -483,5 +493,135 @@ describe('Task 3: Profile Service, Ownership Guards & Reviews Aggregation', () =
       'updateDesignerProfileFn',
       'updatePortfolioItemFn',
     ])
+  })
+})
+
+function renderProfileWithRouter(node: ReactElement): string {
+  return renderToStaticMarkup(
+    createElement(RouterContextProvider, {
+      router: getRouter(),
+      children: createElement(TooltipProvider, {
+        children: node,
+      }),
+    }),
+  )
+}
+
+describe('Task 4: Unified /profile Views & Resilience UI', () => {
+  const clientUser = {
+    id: 'cli-1',
+    name: 'Dina',
+    email: 'dina@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+
+  const designerUser = {
+    id: 'des-user-1',
+    name: 'Arunika Studio',
+    email: 'arunika@example.com',
+    image: 'https://cdn.example.com/avatar.webp',
+    role: 'designer' as const,
+  }
+
+  it('renders DesignerProfileView inside max-w-4xl AppShell with portfolio editor, reviews, and Designer nav', () => {
+    const html = renderProfileWithRouter(
+      createElement(DesignerProfileView, {
+        data: {
+          role: 'designer',
+          user: designerUser,
+          profile: {
+            id: 'des-prof-1',
+            userId: 'des-user-1',
+            name: 'Arunika Studio',
+            avatarUrl: designerUser.image,
+            bio: 'Desain hangat dan fungsional',
+            city: 'Bandung',
+            startingPrice: 2_500_000,
+            styles: ['Japandi'],
+            roomTypes: ['bedroom'],
+            lastSeenAt: new Date().toISOString(),
+          },
+          portfolioItems: [
+            {
+              id: 'port-1',
+              designerId: 'des-prof-1',
+              title: 'Kamar Tidur Dago',
+              description: 'Lemari tanam kayu oak',
+              imageUrl: 'https://cdn.example.com/1.webp',
+              category: 'bedroom',
+              completionYear: 2025,
+              isCover: true,
+              sortOrder: 0,
+              createdAt: '2026-11-30T08:00:00.000Z',
+            },
+          ],
+          reviews: [],
+          averageRating: null,
+          reviewCount: 0,
+        },
+      }),
+    )
+
+    expect(html).toContain('max-w-4xl')
+    expect(html).toContain('data-slot="bottom-navigation"')
+    expect(html).toContain('Beranda')
+    expect(html).toContain('Pesanan')
+    expect(html).toContain('Profil')
+    expect(html).not.toContain('Cari Desainer')
+    expect(html).toContain('Bio Studio')
+    expect(html).toContain('Kota')
+    expect(html).toContain('Harga Mulai')
+    expect(html).toContain('Karya / Portofolio')
+    expect(html).toContain('Foto Cover')
+    expect(html).toContain('Ulasan Klien')
+    expect(html).toContain('Belum ada ulasan')
+    expect(html).toContain('Lihat Profil Publik')
+    expect(html).toContain('Keluar')
+  })
+
+  it('renders ClientProfileView with Favorit shortcut, theme switcher, sign out, and Client nav', () => {
+    const html = renderProfileWithRouter(
+      createElement(ClientProfileView, {
+        data: {
+          role: 'client',
+          user: clientUser,
+          favoritesCount: 3,
+        },
+      }),
+    )
+
+    expect(html).toContain('max-w-4xl')
+    expect(html).toContain('data-slot="bottom-navigation"')
+    expect(html).toContain('Cari')
+    expect(html).toContain('/explore?tab=favorites')
+    expect(html).toContain('Favorit')
+    expect(html).toContain('Tema Tampilan')
+    expect(html).toContain('Keluar')
+  })
+
+  it('renders ProfileSkeleton and ProfileErrorBoundary cleanly without errors', () => {
+    const skeletonHtml = renderProfileWithRouter(createElement(ProfileSkeleton))
+    expect(skeletonHtml).toContain('max-w-4xl')
+    expect(skeletonHtml).toContain('data-slot="skeleton"')
+
+    const errorHtml = renderProfileWithRouter(
+      createElement(ProfileErrorBoundary, {
+        error: new Error('Profile load failed'),
+        reset: () => {},
+      }),
+    )
+    expect(errorHtml).toContain('max-w-4xl')
+    expect(errorHtml).toContain('Coba Lagi')
+  })
+
+  it('declares auth guard, pendingComponent, and errorComponent in src/routes/profile.tsx', () => {
+    const routeSource = readFileSync(
+      join(process.cwd(), 'src/routes/profile.tsx'),
+      'utf8',
+    )
+    expect(routeSource).toContain('requireAuthBeforeLoad')
+    expect(routeSource).toContain('pendingComponent: ProfileSkeleton')
+    expect(routeSource).toContain('errorComponent: ProfileErrorBoundary')
   })
 })
