@@ -60,6 +60,7 @@ export const orders = pgTable(
     activeOfferId: text('active_offer_id'),
     workStartedAt: timestamp('work_started_at'),
     deadlineAt: timestamp('deadline_at'),
+    paymentExpiresAt: timestamp('payment_expires_at'),
     completedAt: timestamp('completed_at'),
     revisionsUsed: integer('revisions_used').default(0).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),

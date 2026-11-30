@@ -14,6 +14,7 @@ import type {
 
 export const APPLIED_RESPONSE_WINDOW_MS = 48 * 60 * 60 * 1000
 export const OFFER_VALIDITY_WINDOW_MS = 24 * 60 * 60 * 1000
+export const PAYMENT_VALIDITY_WINDOW_MS = 24 * 60 * 60 * 1000
 
 export const MAX_OFFER_PRICE_IDR = 2_147_483_647
 export const MAX_OFFER_DURATION_DAYS = 365
@@ -79,11 +80,22 @@ export function getAppliedExpiryAt(createdAt: Date | string): Date {
   return new Date(parsed.getTime() + APPLIED_RESPONSE_WINDOW_MS)
 }
 
-/** Derives effective order status accounting for 48h `applied` and 24h `offered` deadlines. */
+/** Computes the 24-hour payment deadline from offer acceptance time. */
+export function getPaymentExpiryAt(acceptedAt: Date | string): Date {
+  const parsed = toValidDate(acceptedAt)
+  if (!parsed) {
+    return new Date(0)
+  }
+  return new Date(parsed.getTime() + PAYMENT_VALIDITY_WINDOW_MS)
+}
+
+/** Derives effective order status accounting for 48h `applied`, 24h `offered`, and 24h `awaiting_payment` deadlines. */
 export function resolveEffectiveOrderStatus(params: {
   status: OrderStatus
   createdAt: Date | string
   activeOfferExpiresAt: Date | string | null
+  paymentExpiresAt?: Date | string | null
+  paymentUpdatedAt?: Date | string | null
   now?: Date
 }): OrderStatus {
   const now = params.now ?? new Date()
@@ -99,6 +111,18 @@ export function resolveEffectiveOrderStatus(params: {
       return 'expired'
     }
     return 'offered'
+  }
+
+  if (params.status === 'awaiting_payment') {
+    const explicitDeadline = toValidDate(params.paymentExpiresAt)
+    const fallbackDeadline = toValidDate(params.paymentUpdatedAt)
+      ? getPaymentExpiryAt(params.paymentUpdatedAt as Date | string)
+      : null
+    const deadline = explicitDeadline ?? fallbackDeadline
+    if (deadline && now.getTime() > deadline.getTime()) {
+      return 'payment_expired'
+    }
+    return 'awaiting_payment'
   }
 
   return params.status
@@ -328,6 +352,7 @@ export const orderHubItemSchema = z.object({
   unreadCount: z.number().int().nonnegative(),
   appliedExpiresAt: z.string().min(1),
   offerExpiresAt: z.string().nullable(),
+  paymentExpiresAt: z.string().nullable().optional(),
   deadlineAt: z.string().nullable(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
@@ -407,6 +432,7 @@ export const orderDetailDataSchema = z.object({
     activeOfferId: z.string().nullable(),
     workStartedAt: z.string().nullable(),
     deadlineAt: z.string().nullable(),
+    paymentExpiresAt: z.string().nullable().optional(),
     completedAt: z.string().nullable(),
     revisionsUsed: z.number().int().nonnegative(),
     createdAt: z.string().min(1),
