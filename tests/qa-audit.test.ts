@@ -2621,6 +2621,8 @@ describe('Final Review Fixes (Important & Minor Contrast + Upload Parity)', () =
     )
     expect(briefViewSource).toContain('normalizeUploadedDocumentMime')
     expect(briefViewSource).toContain('MAX_DOC_UPLOAD_BYTES')
+    expect(briefViewSource).toContain('key="brief-next-btn"')
+    expect(briefViewSource).toContain('key="brief-submit-btn"')
   })
 
   it('automatically sets nativeButton=false on Button when polymorphic render targets a non-button element such as <a>', () => {

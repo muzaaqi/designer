@@ -579,6 +579,7 @@ export function BriefBuilderView({
 
                 {currentStep < 3 ? (
                   <Button
+                    key="brief-next-btn"
                     type="button"
                     disabled={isUploadingPhotos || isUploadingSketch}
                     onClick={handleNextStep}
@@ -588,6 +589,7 @@ export function BriefBuilderView({
                   </Button>
                 ) : (
                   <Button
+                    key="brief-submit-btn"
                     type="submit"
                     disabled={
                       isSubmitting || isUploadingPhotos || isUploadingSketch
