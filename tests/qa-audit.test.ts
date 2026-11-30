@@ -161,6 +161,52 @@ function contrastRatio(fg: OklchTuple, bg: OklchTuple): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
 }
 
+function compositeOverSrgb(
+  fg: OklchTuple,
+  alpha: number,
+  bg: OklchTuple,
+): number {
+  const linearToSrgb = (c: number) =>
+    c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055
+  const srgbToLinear = (c: number) =>
+    c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+
+  const fgLin = oklchToLinearSrgb(fg)
+  const bgLin = oklchToLinearSrgb(bg)
+  const blended = fgLin.map((f, i) => {
+    const fSrgb = linearToSrgb(f)
+    const bSrgb = linearToSrgb(bgLin[i] ?? 0)
+    return srgbToLinear(alpha * fSrgb + (1 - alpha) * bSrgb)
+  })
+  return (
+    0.2126 * (blended[0] ?? 0) +
+    0.7152 * (blended[1] ?? 0) +
+    0.0722 * (blended[2] ?? 0)
+  )
+}
+
+function compositeContrastRatio(params: {
+  fg: OklchTuple
+  fgAlpha?: number
+  bg: OklchTuple
+  bgTint?: OklchTuple
+  bgTintAlpha?: number
+}): number {
+  const relLum = (c: OklchTuple) => {
+    const [r, g, b] = oklchToLinearSrgb(c)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const bgLum =
+    params.bgTint && params.bgTintAlpha
+      ? compositeOverSrgb(params.bgTint, params.bgTintAlpha, params.bg)
+      : relLum(params.bg)
+  const fgLum =
+    params.fgAlpha !== undefined && params.fgAlpha < 1
+      ? compositeOverSrgb(params.fg, params.fgAlpha, params.bg)
+      : relLum(params.fg)
+  return (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05)
+}
+
 function renderWithAppProviders(node: ReturnType<typeof createElement>): string {
   const router = getRouter()
   router.update({
@@ -2465,5 +2511,113 @@ describe('Task 4: Render Deployment Readiness (/api/health & render.yaml)', () =
         `render.yaml missing documented .env.example key: ${key}`,
       ).toMatch(new RegExp(`key:\\s*${key}\\b`))
     }
+  })
+})
+
+describe('Final Review Fixes (Important & Minor Contrast + Upload Parity)', () => {
+  it('fixes Light TestimonialSection accent on bg-navy, Dark terracotta-foreground, and destructive surface contrast across Light/Dark themes', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8')
+    const rootMatch = css.match(/:root\s*\{([\s\S]*?)\n\}/)
+    const darkMatch = css.match(/\.dark\s*\{([\s\S]*?)\n\}/)
+    const light = parseOklchVariables(rootMatch?.[1] ?? '')
+    const dark = parseOklchVariables(darkMatch?.[1] ?? '')
+
+    const testimonialSource = readFileSync(
+      resolve(process.cwd(), 'src/components/landing/testimonial-section.tsx'),
+      'utf8',
+    )
+    expect(testimonialSource).toContain('bg-navy')
+    expect(testimonialSource).not.toContain('text-terracotta')
+    expect(testimonialSource).toContain('text-beige')
+
+    const footerSource = readFileSync(
+      resolve(process.cwd(), 'src/components/landing/landing-footer.tsx'),
+      'utf8',
+    )
+    expect(footerSource).not.toContain('text-white/40')
+
+    const checkedPairs: Array<{ label: string; ratio: number }> = [
+      {
+        label: 'Light beige on navy (TestimonialSection heading)',
+        ratio: contrastRatio(light.beige, light.navy),
+      },
+      {
+        label: 'Dark terracotta-foreground on Dark terracotta',
+        ratio: contrastRatio(dark['terracotta-foreground'], dark.terracotta),
+      },
+      {
+        label: 'Light white/60 copyright on Light navy-dark',
+        ratio: compositeContrastRatio({
+          fg: [1, 0, 0],
+          fgAlpha: 0.6,
+          bg: light['navy-dark'],
+        }),
+      },
+      {
+        label: 'Light destructive on background',
+        ratio: contrastRatio(light.destructive, light.background),
+      },
+      {
+        label: 'Light destructive on muted',
+        ratio: contrastRatio(light.destructive, light.muted),
+      },
+      {
+        label: 'Light destructive on bg-destructive/10 over card',
+        ratio: compositeContrastRatio({
+          fg: light.destructive,
+          bg: light.card,
+          bgTint: light.destructive,
+          bgTintAlpha: 0.1,
+        }),
+      },
+      {
+        label: 'Light destructive/90 Alert description on card',
+        ratio: compositeContrastRatio({
+          fg: light.destructive,
+          fgAlpha: 0.9,
+          bg: light.card,
+        }),
+      },
+      {
+        label: 'Dark destructive on background',
+        ratio: contrastRatio(dark.destructive, dark.background),
+      },
+      {
+        label: 'Dark destructive on muted',
+        ratio: contrastRatio(dark.destructive, dark.muted),
+      },
+      {
+        label: 'Dark destructive on bg-destructive/20 over card',
+        ratio: compositeContrastRatio({
+          fg: dark.destructive,
+          bg: dark.card,
+          bgTint: dark.destructive,
+          bgTintAlpha: 0.2,
+        }),
+      },
+      {
+        label: 'Dark destructive/90 Alert description on card',
+        ratio: compositeContrastRatio({
+          fg: dark.destructive,
+          fgAlpha: 0.9,
+          bg: dark.card,
+        }),
+      },
+    ]
+
+    for (const item of checkedPairs) {
+      expect(item.ratio, `${item.label} ratio=${item.ratio.toFixed(2)}`).toBeGreaterThanOrEqual(
+        4.5,
+      )
+    }
+  })
+
+  it('applies normalizeUploadedDocumentMime and MAX_DOC_UPLOAD_BYTES in BriefBuilderView handleUploadSketch', () => {
+    const briefViewSource = readFileSync(
+      resolve(process.cwd(), 'src/components/brief/brief-builder-view.tsx'),
+      'utf8',
+    )
+    expect(briefViewSource).toContain('normalizeUploadedDocumentMime')
+    expect(briefViewSource).toContain('MAX_DOC_UPLOAD_BYTES')
   })
 })

@@ -46,7 +46,7 @@ body {
   --muted-foreground: oklch(0.490 0.010 85.0); /* Accessible Warm Stone Gray */
   --accent: oklch(0.925 0.021 79.1); /* #eee5d7 Warm hover surface */
   --accent-foreground: oklch(0.287 0.035 258.9);
-  --destructive: oklch(0.585 0.195 28.5); /* Crimson / Terracotta-Red */
+  --destructive: oklch(0.505 0.195 28.5); /* Accessible Crimson / Terracotta-Red */
 
   /* Structural Dividers & Controls */
   --border: oklch(0.911 0.010 81.8); /* #e5e1da Subtle Stone Border */
@@ -109,7 +109,7 @@ body {
   --muted-foreground: oklch(0.735 0.014 82.0); /* Warm Legible Muted Text */
   --accent: oklch(0.315 0.032 258.8);
   --accent-foreground: oklch(0.958 0.012 85.2);
-  --destructive: oklch(0.665 0.185 26.5); /* Luminous Coral / Terracotta-Red */
+  --destructive: oklch(0.750 0.150 26.5); /* Accessible Luminous Coral / Terracotta-Red */
 
   /* Structural Dividers & Controls */
   --border: oklch(1 0 0 / 12%);
@@ -126,7 +126,7 @@ body {
   --beige-light: oklch(0.315 0.025 258.5);
   --surface-warm: oklch(0.246 0.032 258.3);
   --terracotta: oklch(0.695 0.105 52.0); /* Lifted terracotta for dark contrast */
-  --terracotta-foreground: oklch(1 0 0);
+  --terracotta-foreground: oklch(0.246 0.032 258.3);
 
   /* Status Tokens (Dark Mode) */
   --success: oklch(0.715 0.095 146.0);
