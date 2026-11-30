@@ -1,6 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { redirectIfUnonboardedBeforeLoad } from '@/lib/auth-guards'
+import { shouldShowBottomNavigation } from '@/lib/schema/auth'
 import { getLandingData } from '@/server/functions/landing'
+import { AppBottomNavigation } from '@/components/layout/app-shell'
 import { DesignersSection } from '@/components/landing/designers-section'
 import { HeroSection } from '@/components/landing/hero-section'
 import { HowItWorksSection } from '@/components/landing/how-it-works-section'
@@ -44,6 +46,9 @@ export const Route = createFileRoute('/')({
 
 function LandingPage() {
   const data = Route.useLoaderData()
+  const { user } = Route.useRouteContext()
+  const role = user?.role ?? null
+  const showBottomNav = shouldShowBottomNavigation('/', role)
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -57,6 +62,8 @@ function LandingPage() {
         <ServicesSection />
       </main>
       <LandingFooter />
+      {showBottomNav && <div aria-hidden="true" className="h-16 md:hidden" />}
+      <AppBottomNavigation role={role} pathname="/" />
     </div>
   )
 }

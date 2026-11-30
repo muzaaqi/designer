@@ -99,8 +99,8 @@ Never put all database definitions into a single `schema.ts`. Schemas are partit
   - Explore & Public Designer Profile (`/explore`, `/designers/$designerId`) & Landing: `max-w-7xl`
   - Operational & Workspaces (`/onboarding`, `/apply/$designerId`, `/orders`, `/orders/$orderId`, `/profile`): `mx-auto w-full max-w-4xl px-4 py-8`
 - **Responsive App Navigation (Topbar & BottomNavigation):**
-  - Never mount `BottomNavigation` or hamburger sheets on `/` or focus/workspace routes (`/onboarding`, `/apply/$designerId`, `/orders/$orderId`); tablet (`md`) and desktop render the same topbar links cleanly.
-  - On top-level app screens (`/explore`, `/orders`, `/profile`), smartphone (`< md`) renders `src/components/ui/bottom-navigation.tsx` with strict 1-word labels (`Beranda`, `Cari`, `Pesanan`, `Profil` for Client; `Beranda`, `Pesanan`, `Profil` for Designer — never show `Cari` in Designer navigation, and never put `Favorit` in global navigation). Saved favorites (`Favorit`) live inside the `/explore` page as its own dedicated sub-navigation tab.
+  - Never mount `BottomNavigation` or hamburger sheets for guests on `/` or on focus/workspace routes (`/onboarding`, `/apply/$designerId`, `/orders/$orderId`); tablet (`md`) and desktop render the same topbar links cleanly.
+  - For authenticated users on top-level app screens (`/`, `/explore`, `/orders`, `/profile`), smartphone (`< md`) renders `src/components/ui/bottom-navigation.tsx` with strict 1-word labels (`Beranda`, `Cari`, `Pesanan`, `Profil` for Client; `Beranda`, `Pesanan`, `Profil` for Designer — never show `Cari` in Designer navigation, and never put `Favorit` in global navigation). Saved favorites (`Favorit`) live inside the `/explore` page as its own dedicated sub-navigation tab.
 
 ### Rule 9 — Universal Zero Emoji Policy & Strict Lucide Icons
 - Emojis are strictly forbidden in UI components, buttons, badges, status indicators, and documentation.

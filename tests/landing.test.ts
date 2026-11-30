@@ -228,7 +228,7 @@ describe('Final Review Fixes (Critical & Important)', () => {
     })
   })
 
-  it('LandingNavbar keeps tablet-and-up links without hamburger Sheet and landing page omits mobile BottomNavigation', () => {
+  it('LandingNavbar keeps tablet-and-up links without hamburger Sheet and landing page renders AppBottomNavigation only for authenticated users', () => {
     const html = renderToStaticMarkup(
       AuthErrorBanner({
         message: 'OAuth belum dikonfigurasi',
@@ -252,7 +252,8 @@ describe('Final Review Fixes (Critical & Important)', () => {
       join(process.cwd(), 'src/routes/index.tsx'),
       'utf8',
     )
-    expect(indexSource).not.toContain('BottomNavigation')
+    expect(indexSource).toContain('AppBottomNavigation')
+    expect(indexSource).toContain('shouldShowBottomNavigation')
     expect(indexSource).not.toContain('LandingBottomNav')
   })
 

@@ -22,8 +22,8 @@ export interface AppBottomNavigationProps {
 }
 
 /**
- * Smartphone bottom navigation (`< md`), rendered exclusively on top-level `/explore` (Client),
- * `/orders`, and `/profile` routes and suppressed on landing and all focus/detail routes.
+ * Smartphone bottom navigation (`< md`), rendered on `/` (authenticated), `/explore` (Client),
+ * `/orders`, and `/profile` routes and suppressed for guests and on all focus/detail routes.
  */
 export function AppBottomNavigation({
   role,

@@ -98,8 +98,8 @@ export function resolveActiveNavHref(
 }
 
 /**
- * Enforces `BottomNavigation` placement rules: shown only on top-level `/explore` (Client),
- * `/orders`, and `/profile`; omitted on `/`, `/onboarding`, and all focus/detail sub-routes.
+ * Enforces `BottomNavigation` placement rules: shown on `/` (authenticated), `/explore` (Client),
+ * `/orders`, and `/profile`; omitted for guests and on `/onboarding` and all focus/detail sub-routes.
  */
 export function shouldShowBottomNavigation(
   pathname: string,
@@ -110,7 +110,7 @@ export function shouldShowBottomNavigation(
   }
 
   const normalized = normalizePathname(pathname)
-  if (normalized === '/orders' || normalized === '/profile') {
+  if (normalized === '/' || normalized === '/orders' || normalized === '/profile') {
     return true
   }
   if (normalized === '/explore') {

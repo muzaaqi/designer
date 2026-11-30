@@ -113,13 +113,15 @@ describe('Task 1: Isomorphic Auth, Redirect & Navigation Contracts', () => {
     expect(resolveOnboardingIntent('invalid')).toBeNull()
   })
 
-  it('shows BottomNavigation only on top-level app pages and omits it on landing and focus routes', () => {
+  it('shows BottomNavigation on authenticated top-level pages including / and omits it for guests and focus routes', () => {
+    expect(shouldShowBottomNavigation('/', 'client')).toBe(true)
+    expect(shouldShowBottomNavigation('/', 'designer')).toBe(true)
+    expect(shouldShowBottomNavigation('/', null)).toBe(false)
     expect(shouldShowBottomNavigation('/explore', 'client')).toBe(true)
     expect(shouldShowBottomNavigation('/orders/', 'client')).toBe(true)
     expect(shouldShowBottomNavigation('/profile', 'designer')).toBe(true)
     expect(shouldShowBottomNavigation('/explore', 'designer')).toBe(false)
     expect(shouldShowBottomNavigation('/explore', null)).toBe(false)
-    expect(shouldShowBottomNavigation('/', 'client')).toBe(false)
     expect(shouldShowBottomNavigation('/onboarding', 'client')).toBe(false)
     expect(shouldShowBottomNavigation('/designers/des-1', 'client')).toBe(false)
     expect(shouldShowBottomNavigation('/apply/des-1', 'client')).toBe(false)
@@ -127,6 +129,8 @@ describe('Task 1: Isomorphic Auth, Redirect & Navigation Contracts', () => {
     expect(shouldShowBottomNavigation('/orders/ord-1/payment', 'client')).toBe(
       false,
     )
+    expect(resolveActiveNavHref('/', 'client')).toBe('/')
+    expect(resolveActiveNavHref('/', 'designer')).toBe('/')
     expect(resolveActiveNavHref('/orders/ord-1', 'designer')).toBe('/orders')
   })
 })
@@ -433,7 +437,25 @@ describe('Task 3: Unified App Navigation Shell & Landing Flow', () => {
     expect(designerHtml).not.toContain('Favorit')
   })
 
-  it('mounts AppBottomNavigation only on top-level app screens and omits it on landing and focus routes', () => {
+  it('mounts AppBottomNavigation on authenticated top-level screens including / with active indicator and omits it for guests and focus routes', () => {
+    const clientHomeHtml = renderWithAppRouter(
+      createElement(AppBottomNavigation, {
+        role: 'client',
+        pathname: '/',
+      }),
+    )
+    expect(clientHomeHtml).toContain('md:hidden')
+    expect(clientHomeHtml).toContain('Beranda')
+    expect(clientHomeHtml).toMatch(/aria-selected="true"[^>]*>.*Beranda/)
+
+    const guestHomeHtml = renderWithAppRouter(
+      createElement(AppBottomNavigation, {
+        role: null,
+        pathname: '/',
+      }),
+    )
+    expect(guestHomeHtml).toBe('')
+
     const clientExploreHtml = renderWithAppRouter(
       createElement(AppBottomNavigation, {
         role: 'client',
@@ -458,7 +480,6 @@ describe('Task 3: Unified App Navigation Shell & Landing Flow', () => {
     expect(designerOrdersHtml).not.toContain('Cari')
 
     const suppressedPaths = [
-      '/',
       '/onboarding',
       '/designers/des-1',
       '/apply/des-1',
