@@ -9,8 +9,25 @@ import tailwindcss from '@tailwindcss/vite'
 import { nitro } from 'nitro/vite'
 import neon from './neon-vite-plugin.ts'
 
+function suppressUseClientWarning<
+  TWarning extends { code?: string; message?: string },
+>(warning: TWarning, defaultHandler: (warning: TWarning) => void) {
+  if (
+    warning.code === 'MODULE_LEVEL_DIRECTIVE' &&
+    warning.message?.includes('use client')
+  ) {
+    return
+  }
+  defaultHandler(warning)
+}
+
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
+  build: {
+    rolldownOptions: {
+      onwarn: suppressUseClientWarning,
+    },
+  },
   plugins: [
     devtools(),
     nitro({
@@ -21,7 +38,10 @@ const config = defineConfig({
       routes: {
         '/api/ws/orders': './src/server/ws/order-chat.ts',
       },
-      rollupConfig: { external: [/^@sentry\//] },
+      rollupConfig: {
+        external: [/^@sentry\//],
+        onwarn: suppressUseClientWarning,
+      },
     }),
     neon,
     tailwindcss(),
