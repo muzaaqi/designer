@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import crypto from 'node:crypto'
 import { describe, expect, test } from 'bun:test'
 import { getTableColumns, getTableName } from 'drizzle-orm'
@@ -642,5 +644,502 @@ describe('Task 2: DOKU Checkout Adapter & Check Status Fallback', () => {
       now: () => BASE_NOW,
     })
     expect(expiredStatus?.status).toBe('expired')
+  })
+})
+
+describe('Task 3: Escrow Payment Service, Idempotent Webhook Processor & Webhook Route', () => {
+  const designerUser: SessionUser = {
+    id: 'des-1',
+    email: 'designer@example.com',
+    name: 'Nadia Studio',
+    image: null,
+    role: 'designer',
+  }
+
+  const otherClientUser: SessionUser = {
+    id: 'cli-other',
+    email: 'other@example.com',
+    name: 'Other Client',
+    image: null,
+    role: 'client',
+  }
+
+  test('getOrderPaymentSummaryLogic and createOrReuseOrderPaymentLogic enforce auth, ownership, and 24h expiry', async () => {
+    const { PaymentError, createOrReuseOrderPaymentLogic, getOrderPaymentSummaryLogic } =
+      await import('@/server/services/payments')
+
+    await expect(
+      getOrderPaymentSummaryLogic(null, 'ord-1', {}, { isDbConfigured: () => true }),
+    ).rejects.toThrow(PaymentError)
+
+    await expect(
+      getOrderPaymentSummaryLogic(
+        designerUser,
+        'ord-1',
+        {},
+        { isDbConfigured: () => true },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+    const makeSnapshot = (overrides?: {
+      status?: 'awaiting_payment' | 'consultation' | 'payment_expired' | 'cancelled'
+      paymentExpiresAt?: Date | null
+      clientId?: string
+    }) => ({
+      order: {
+        id: 'ord-1',
+        clientId: overrides?.clientId ?? 'cli-1',
+        clientName: 'Sinta Client',
+        clientEmail: 'client@example.com',
+        designerId: 'des-1',
+        designerName: 'Nadia Studio',
+        designerProfileId: 'prof-1',
+        roomCategory: 'living_room' as const,
+        status: overrides?.status ?? 'awaiting_payment',
+        activeOfferId: 'off-1',
+        paymentExpiresAt:
+          overrides?.paymentExpiresAt ??
+          new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000),
+        updatedAt: BASE_NOW,
+        createdAt: BASE_NOW,
+      },
+      offer: {
+        id: 'off-1',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 4_500_000,
+        durationDays: 14,
+        deliverables: ['Denah 2D', 'Render 3D'],
+        maxRevisions: 2,
+        status: 'accepted' as const,
+        expiresAt: new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000).toISOString(),
+        createdAt: BASE_NOW.toISOString(),
+      },
+      payment: null,
+    })
+
+    // Cross-client IDOR blocked
+    await expect(
+      getOrderPaymentSummaryLogic(
+        otherClientUser,
+        'ord-1',
+        {},
+        {
+          isDbConfigured: () => true,
+          loadOrderPaymentSnapshot: async () => makeSnapshot(),
+          now: () => BASE_NOW,
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+    // Expired awaiting_payment triggers markOrderExpired lazily on summary read
+    let markedExpiredOrderId: string | null = null
+    const expiredSummary = await getOrderPaymentSummaryLogic(
+      clientUser,
+      'ord-1',
+      {},
+      {
+        isDbConfigured: () => true,
+        loadOrderPaymentSnapshot: async () =>
+          makeSnapshot({
+            paymentExpiresAt: new Date(BASE_NOW.getTime() - 1000),
+          }),
+        markOrderExpired: async (id) => {
+          markedExpiredOrderId = id
+        },
+        now: () => BASE_NOW,
+      },
+    )
+    expect(markedExpiredOrderId as unknown as string).toBe('ord-1')
+    expect(expiredSummary?.effectiveStatus).toBe('payment_expired')
+    expect(expiredSummary?.canPay).toBe(false)
+    expect(expiredSummary?.isExpired).toBe(true)
+
+    // Expired awaiting_payment rejects invoice creation cleanly
+    await expect(
+      createOrReuseOrderPaymentLogic(clientUser, 'ord-1', {
+        isDbConfigured: () => true,
+        runInTransaction: async (fn) =>
+          fn({
+            findLockedOrderById: async () => ({
+              id: 'ord-1',
+              clientId: 'cli-1',
+              clientName: 'Sinta Client',
+              clientEmail: 'client@example.com',
+              designerId: 'des-1',
+              designerName: 'Nadia Studio',
+              designerProfileId: 'prof-1',
+              roomCategory: 'living_room',
+              status: 'awaiting_payment',
+              activeOfferId: 'off-1',
+              paymentExpiresAt: new Date(BASE_NOW.getTime() - 1000),
+              updatedAt: BASE_NOW,
+              createdAt: BASE_NOW,
+            }),
+            findLockedOfferById: async () => makeSnapshot().offer,
+            findPendingPaymentByOrder: async () => null,
+            findLockedPaymentByInvoice: async () => null,
+            markOrderAndPendingPaymentsExpired: async () => {},
+            insertPendingPayment: async () => {
+              throw new Error('unused')
+            },
+            markPaymentPaid: async () => {},
+            markPaymentExpired: async () => {},
+            updatePaymentNotificationOnly: async () => {},
+            updateOrderToConsultation: async () => {},
+            insertPaymentReceivedLedger: async () => {},
+          }),
+        now: () => BASE_NOW,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+  })
+
+  test('createOrReuseOrderPaymentLogic reuses active pending invoice, charges DB offer price, and anchors callback URL to BETTER_AUTH_URL', async () => {
+    const { createOrReuseOrderPaymentLogic } = await import(
+      '@/server/services/payments'
+    )
+
+    const futureDeadline = new Date(BASE_NOW.getTime() + 10 * 60 * 60 * 1000)
+    let dokuCreateCalls = 0
+    let insertedAmount = 0
+    let capturedCallbackUrl = ''
+
+    const baseTx = (existingPending: {
+      id: string
+      orderId: string
+      offerId: string
+      invoiceNumber: string
+      amount: number
+      dokuPaymentUrl: string | null
+      dokuSessionId: string | null
+      paymentMethod: string | null
+      status: 'pending' | 'paid' | 'expired' | 'failed'
+      expiresAt: Date | null
+      paidAt: Date | null
+      rawNotification: string | null
+      createdAt: Date
+      updatedAt: Date
+    } | null) => ({
+      findLockedOrderById: async () => ({
+        id: 'ord-1',
+        clientId: 'cli-1',
+        clientName: 'Sinta Client',
+        clientEmail: 'client@example.com',
+        designerId: 'des-1',
+        designerName: 'Nadia Studio',
+        designerProfileId: 'prof-1',
+        roomCategory: 'living_room' as const,
+        status: 'awaiting_payment' as const,
+        activeOfferId: 'off-1',
+        paymentExpiresAt: futureDeadline,
+        updatedAt: BASE_NOW,
+        createdAt: BASE_NOW,
+      }),
+      findLockedOfferById: async () => ({
+        id: 'off-1',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 4_500_000,
+        durationDays: 14,
+        deliverables: ['Denah 2D'],
+        maxRevisions: 2,
+        status: 'accepted' as const,
+        expiresAt: futureDeadline.toISOString(),
+        createdAt: BASE_NOW.toISOString(),
+      }),
+      findPendingPaymentByOrder: async () => existingPending,
+      findLockedPaymentByInvoice: async () => null,
+      markOrderAndPendingPaymentsExpired: async () => {},
+      insertPendingPayment: async (data: {
+        orderId: string
+        offerId: string
+        invoiceNumber: string
+        amount: number
+        dokuPaymentUrl: string
+        dokuSessionId: string | null
+        expiresAt: Date
+      }) => {
+        insertedAmount = data.amount
+        return {
+          id: 'pay-new',
+          ...data,
+          paymentMethod: null,
+          status: 'pending' as const,
+          paidAt: null,
+          rawNotification: null,
+          createdAt: BASE_NOW,
+          updatedAt: BASE_NOW,
+        }
+      },
+      markPaymentPaid: async () => {},
+      markPaymentExpired: async () => {},
+      updatePaymentNotificationOnly: async () => {},
+      updateOrderToConsultation: async () => {},
+      insertPaymentReceivedLedger: async () => {},
+    })
+
+    // First invocation creates DOKU invoice with 600 min remaining due date & DB offer amount
+    const created = await createOrReuseOrderPaymentLogic(clientUser, 'ord-1', {
+      isDbConfigured: () => true,
+      getAppBaseUrl: () => 'https://ruangdesain.example.com',
+      runInTransaction: async (fn) => fn(baseTx(null)),
+      createCheckoutInvoice: async (params) => {
+        dokuCreateCalls += 1
+        capturedCallbackUrl = params.callbackUrl
+        expect(params.amount).toBe(4_500_000)
+        expect(params.paymentDueMinutes).toBe(600)
+        return {
+          invoiceNumber: params.invoiceNumber,
+          paymentUrl: 'https://sandbox.doku.com/checkout-link-v2/created-1',
+          sessionId: 'sess-created-1',
+          expiresAt: futureDeadline,
+        }
+      },
+      now: () => BASE_NOW,
+    })
+
+    expect(dokuCreateCalls).toBe(1)
+    expect(insertedAmount).toBe(4_500_000)
+    expect(capturedCallbackUrl).toBe(
+      'https://ruangdesain.example.com/orders/ord-1/payment?from=doku',
+    )
+    expect(created.reused).toBe(false)
+    expect(created.paymentUrl).toBe(
+      'https://sandbox.doku.com/checkout-link-v2/created-1',
+    )
+
+    // Second invocation reuses existing pending row without hitting DOKU API
+    const reused = await createOrReuseOrderPaymentLogic(clientUser, 'ord-1', {
+      isDbConfigured: () => true,
+      getAppBaseUrl: () => 'https://ruangdesain.example.com',
+      runInTransaction: async (fn) =>
+        fn(
+          baseTx({
+            id: 'pay-existing',
+            orderId: 'ord-1',
+            offerId: 'off-1',
+            invoiceNumber: 'DSNEXISTING01',
+            amount: 4_500_000,
+            dokuPaymentUrl: 'https://sandbox.doku.com/checkout-link-v2/reused-1',
+            dokuSessionId: 'sess-reused',
+            paymentMethod: null,
+            status: 'pending',
+            expiresAt: futureDeadline,
+            paidAt: null,
+            rawNotification: null,
+            createdAt: BASE_NOW,
+            updatedAt: BASE_NOW,
+          }),
+        ),
+      createCheckoutInvoice: async () => {
+        throw new Error('Should not call DOKU API when active pending invoice exists')
+      },
+      now: () => BASE_NOW,
+    })
+    expect(reused.reused).toBe(true)
+    expect(reused.invoiceNumber).toBe('DSNEXISTING01')
+    expect(reused.paymentUrl).toBe(
+      'https://sandbox.doku.com/checkout-link-v2/reused-1',
+    )
+  })
+
+  test('processDokuWebhookLogic settles atomically, rejects amount tampering & cancelled orders, stays idempotent, and updates ledger SUM', async () => {
+    const { computeDesignerLedgerSummary } = await import('@/lib/schema/orders')
+    const { processDokuWebhookLogic } = await import('@/server/services/payments')
+
+    const ledgerStore: { entryType: 'payment_received' | 'escrow_release'; amount: number }[] =
+      []
+    const paymentState = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      offerId: 'off-1',
+      invoiceNumber: 'DSNWEBHOOK01',
+      amount: 4_500_000,
+      dokuPaymentUrl: 'https://sandbox.doku.com/checkout-link-v2/w1',
+      dokuSessionId: 'sess-w1',
+      paymentMethod: null as string | null,
+      status: 'pending' as 'pending' | 'paid' | 'expired' | 'failed',
+      expiresAt: new Date(BASE_NOW.getTime() + 10 * 3_600_000),
+      paidAt: null as Date | null,
+      rawNotification: null as string | null,
+      createdAt: BASE_NOW,
+      updatedAt: BASE_NOW,
+    }
+    const orderState = {
+      id: 'ord-1',
+      clientId: 'cli-1',
+      clientName: 'Sinta Client',
+      clientEmail: 'client@example.com',
+      designerId: 'des-1',
+      designerName: 'Nadia Studio',
+      designerProfileId: 'prof-1',
+      roomCategory: 'living_room' as const,
+      status: 'awaiting_payment' as
+        | 'awaiting_payment'
+        | 'consultation'
+        | 'cancelled'
+        | 'payment_expired',
+      activeOfferId: 'off-1',
+      paymentExpiresAt: new Date(BASE_NOW.getTime() + 10 * 3_600_000),
+      updatedAt: BASE_NOW,
+      createdAt: BASE_NOW,
+    }
+
+    const txMock = {
+      findLockedOrderById: async () => orderState,
+      findLockedOfferById: async () => null,
+      findPendingPaymentByOrder: async () => null,
+      findLockedPaymentByInvoice: async (inv: string) =>
+        inv === paymentState.invoiceNumber ? paymentState : null,
+      markOrderAndPendingPaymentsExpired: async () => {
+        orderState.status = 'payment_expired'
+        paymentState.status = 'expired'
+      },
+      insertPendingPayment: async () => paymentState,
+      markPaymentPaid: async (
+        _id: string,
+        patch: { paidAt: Date; paymentMethod: string | null; rawNotification: string; updatedAt: Date },
+      ) => {
+        paymentState.status = 'paid'
+        paymentState.paidAt = patch.paidAt
+        paymentState.paymentMethod = patch.paymentMethod
+        paymentState.rawNotification = patch.rawNotification
+        paymentState.updatedAt = patch.updatedAt
+      },
+      markPaymentExpired: async () => {
+        paymentState.status = 'expired'
+      },
+      updatePaymentNotificationOnly: async (
+        _id: string,
+        patch: { rawNotification: string; updatedAt: Date },
+      ) => {
+        paymentState.rawNotification = patch.rawNotification
+        paymentState.updatedAt = patch.updatedAt
+      },
+      updateOrderToConsultation: async () => {
+        orderState.status = 'consultation'
+      },
+      insertPaymentReceivedLedger: async (entry: { amount: number }) => {
+        ledgerStore.push({ entryType: 'payment_received', amount: entry.amount })
+      },
+    }
+
+    const runDeps = (mockEvent: {
+      invoiceNumber: string
+      amount: number
+      status: 'paid' | 'expired' | 'ignored_failed' | 'refunded' | 'pending'
+      paymentMethod?: string
+    }) => ({
+      isDbConfigured: () => true,
+      verifyWebhook: (_headers: Record<string, string | undefined>, rawBody: string) => ({
+        ...mockEvent,
+        hintOrderId: 'ord-1',
+        transactionStatus: mockEvent.status.toUpperCase(),
+        rawBody,
+      }),
+      runInTransaction: async <T>(fn: (tx: typeof txMock) => Promise<T>) => fn(txMock),
+      now: () => BASE_NOW,
+    })
+
+    // 1. Checkout FAILED attempt ignored with 200 without mutating DB
+    const failedRes = await processDokuWebhookLogic(
+      {},
+      '{}',
+      runDeps({
+        invoiceNumber: 'DSNWEBHOOK01',
+        amount: 4_500_000,
+        status: 'ignored_failed',
+        paymentMethod: 'EMONEY_OVO',
+      }),
+    )
+    expect(failedRes.httpStatus).toBe(200)
+    expect(failedRes.body.status).toBe('ignored_failed_channel')
+    expect(orderState.status).toBe('awaiting_payment')
+
+    // 2. Amount tampering rejected (400) without settling
+    const tamperedRes = await processDokuWebhookLogic(
+      {},
+      '{}',
+      runDeps({
+        invoiceNumber: 'DSNWEBHOOK01',
+        amount: 100,
+        status: 'paid',
+      }),
+    )
+    expect(tamperedRes.httpStatus).toBe(400)
+    expect(ledgerStore).toHaveLength(0)
+
+    // 3. Valid SUCCESS settles payment, order -> consultation, and inserts 1 payment_received ledger row
+    const okRes = await processDokuWebhookLogic(
+      {},
+      '{"ok":true}',
+      runDeps({
+        invoiceNumber: 'DSNWEBHOOK01',
+        amount: 4_500_000,
+        status: 'paid',
+        paymentMethod: 'QRIS_DOKU',
+      }),
+    )
+    expect(okRes.httpStatus).toBe(200)
+    expect(okRes.body.status).toBe('settled')
+    expect(orderState.status).toBe('consultation')
+    expect(paymentState.status).toBe('paid')
+    expect(paymentState.paymentMethod).toBe('QRIS_DOKU')
+    expect(ledgerStore).toHaveLength(1)
+
+    const summaryAfterPay = computeDesignerLedgerSummary(ledgerStore)
+    expect(summaryAfterPay.inEscrowBalance).toBe(4_500_000)
+    expect(summaryAfterPay.availableBalance).toBe(0)
+
+    // 4. Redelivered webhook returns idempotent 200 without duplicating ledger row
+    const replayRes = await processDokuWebhookLogic(
+      {},
+      '{"ok":true}',
+      runDeps({
+        invoiceNumber: 'DSNWEBHOOK01',
+        amount: 4_500_000,
+        status: 'paid',
+      }),
+    )
+    expect(replayRes.httpStatus).toBe(200)
+    expect(replayRes.body.status).toBe('already_processed')
+    expect(ledgerStore).toHaveLength(1)
+
+    // 5. Cancelled/expired terminal order refuses late SUCCESS escrow minting
+    paymentState.status = 'expired'
+    orderState.status = 'cancelled'
+    const lateCancelledRes = await processDokuWebhookLogic(
+      {},
+      '{"late":true}',
+      runDeps({
+        invoiceNumber: 'DSNWEBHOOK01',
+        amount: 4_500_000,
+        status: 'paid',
+      }),
+    )
+    expect(lateCancelledRes.httpStatus).toBe(200)
+    expect(lateCancelledRes.body.status).toBe('rejected_terminal_order')
+    expect(orderState.status).toBe('cancelled')
+    expect(ledgerStore).toHaveLength(1)
+  })
+
+  test('webhook route uses request.text() for raw body and server functions preserve client bundle isolation', async () => {
+    const fnSource = readFileSync(
+      resolve(process.cwd(), 'src/server/functions/payments.ts'),
+      'utf8',
+    )
+    expect(fnSource).toContain('createServerFn')
+    expect(fnSource).not.toContain("from '@/server/services/payments")
+    expect(fnSource).not.toContain("from '@/server/services/doku")
+    expect(fnSource).not.toContain("from '@/server/db")
+    expect(fnSource).not.toContain("from '@/server/env")
+
+    const routeSource = readFileSync(
+      resolve(process.cwd(), 'src/routes/api/payments/webhook/doku.ts'),
+      'utf8',
+    )
+    expect(routeSource).toContain("createFileRoute('/api/payments/webhook/doku')")
+    expect(routeSource).toContain('request.text()')
+    expect(routeSource).not.toContain('request.json()')
   })
 })
