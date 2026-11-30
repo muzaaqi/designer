@@ -4,10 +4,43 @@ services:
     name: tanstack-start-app
     buildCommand: bun install && bun --bun run build
     startCommand: bun --bun run start
+    healthCheckPath: /api/health
     envVars:
       - key: BUN_VERSION
         value: '1.3.14'
+      - key: NODE_ENV
+        value: production
       - key: NITRO_PRESET
         value: render-com
       - key: HOST
         value: 0.0.0.0
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_POOLER
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        sync: false
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: DOKU_CLIENT_ID
+        sync: false
+      - key: DOKU_SECRET_KEY
+        sync: false
+      - key: DOKU_IS_PRODUCTION
+        value: 'false'
+      - key: DOKU_NOTIFICATION_PATH
+        value: /api/payments/webhook/doku
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_PUBLIC_URL
+        sync: false

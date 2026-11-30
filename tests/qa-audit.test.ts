@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-router'
 import { describe, expect, it } from 'bun:test'
 import { getRouter } from '@/router'
+import { buildHealthPayload } from '@/routes/api/health'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AppShell } from '@/components/layout/app-shell'
@@ -2423,5 +2424,46 @@ describe('Task 3: Security Audit, Production Config Guardrails & Client Bundle I
     })
     expect(isAllowedWsOrigin(sameOriginReq, 'https://ruangdesain.id')).toBe(true)
     expect(isAllowedWsOrigin(evilOriginReq, 'https://ruangdesain.id')).toBe(false)
+  })
+})
+
+describe('Task 4: Render Deployment Readiness (/api/health & render.yaml)', () => {
+  it('buildHealthPayload emits clean status, service name, valid ISO timestamp, and zero secrets', () => {
+    const fixedNow = new Date('2026-11-30T10:15:00.000Z')
+    const payload = buildHealthPayload(fixedNow)
+    expect(payload).toEqual({
+      status: 'ok',
+      service: 'ruang-desain',
+      timestamp: '2026-11-30T10:15:00.000Z',
+    })
+    const serialized = JSON.stringify(payload)
+    expect(serialized).not.toMatch(/DATABASE_URL|SECRET|KEY|TOKEN|PASSWORD/i)
+  })
+
+  it('documents NITRO_PRESET=render-com, healthCheckPath /api/health, HOST 0.0.0.0, and every .env.example variable in render.yaml', () => {
+    const renderYaml = readFileSync(resolve(process.cwd(), 'render.yaml'), 'utf8')
+    const envExample = readFileSync(resolve(process.cwd(), '.env.example'), 'utf8')
+
+    expect(renderYaml).toContain('runtime: node')
+    expect(renderYaml).toContain('healthCheckPath: /api/health')
+    expect(renderYaml).toMatch(/key:\s*NITRO_PRESET\s*\n\s*value:\s*render-com/)
+    expect(renderYaml).toMatch(/key:\s*HOST\s*\n\s*value:\s*['"]?0\.0\.0\.0['"]?/)
+    expect(renderYaml).toMatch(/key:\s*NODE_ENV\s*\n\s*value:\s*production/)
+    expect(renderYaml).toContain('startCommand: bun --bun run start')
+
+    const envKeys = envExample
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith('#'))
+      .map((line) => line.split('=')[0]?.trim() ?? '')
+      .filter((key) => key.length > 0)
+
+    expect(envKeys.length).toBeGreaterThanOrEqual(15)
+    for (const key of envKeys) {
+      expect(
+        renderYaml,
+        `render.yaml missing documented .env.example key: ${key}`,
+      ).toMatch(new RegExp(`key:\\s*${key}\\b`))
+    }
   })
 })
