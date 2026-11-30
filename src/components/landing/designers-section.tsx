@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { ArrowRightIcon, CompassIcon } from 'lucide-react'
 import { formatStartingPrice } from '@/lib/schema/landing'
 import type { FeaturedDesigner } from '@/lib/schema/landing'
@@ -139,8 +140,9 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
                   </CardContent>
 
                   <CardFooter className="mt-auto">
-                    <a
-                      href="#how"
+                    <Link
+                      to="/designers/$designerId"
+                      params={{ designerId: designer.id }}
                       className={cn(
                         buttonVariants({ variant: 'navy-outline' }),
                         'w-full',
@@ -148,7 +150,7 @@ export function DesignersSection({ designers }: DesignersSectionProps) {
                     >
                       Lihat Profil
                       <ArrowRightIcon data-icon="inline-end" />
-                    </a>
+                    </Link>
                   </CardFooter>
                 </Card>
               )

@@ -43,12 +43,12 @@
 
 ## Fase 3 — Profil Terpadu & Upload Media R2 (`/profile` & `/designers/$designerId`)
 
-- [ ] Buat server function pembuatan Presigned PUT URL (`generateR2PresignedPutUrl`) & helper kompresi WebP di browser (`AGENTS.md` Rule 7), plus endpoint/server function Presigned GET URL untuk aset privat
-- [ ] Bangun halaman `/profile` (`max-w-4xl`, `FR-24`):
+- [x] Buat server function pembuatan Presigned PUT URL (`generateR2PresignedPutUrl`) & helper kompresi WebP di browser (`AGENTS.md` Rule 7), plus endpoint/server function Presigned GET URL untuk aset privat
+- [x] Bangun halaman `/profile` (`max-w-4xl`, `FR-24`):
   - **Mode Designer:** pengaturan bio, kota (`city`), ketersediaan/status online, gaya desain, kategori ruang, opsional harga mulai (`startingPrice`), **Section Karya / Portofolio** (tambah, edit kategori/tahun pengerjaan, set cover, hapus), **Section Ulasan Klien**, pengatur tema, dan keluar
   - **Mode Client:** info akun, pintasan ke tab **Favorit** di `/explore`, pengatur tema, dan keluar
-- [ ] Bangun halaman profil publik `/designers/$designerId` (`max-w-7xl`, `FR-05`–`FR-06`): info lengkap desainer, status online/offline, kota, harga mulai, **Section Karya / Portofolio** (+ tombol simpan **Favorit** untuk Client), **Section Ulasan Klien** terverifikasi, dan CTA **Ajukan Desain** (`/apply/$designerId`)
-- [ ] Tambah `pendingComponent`, `errorComponent`, serta unit test validasi profil & portofolio
+- [x] Bangun halaman profil publik `/designers/$designerId` (`max-w-7xl`, `FR-05`–`FR-06`): info lengkap desainer, status online/offline, kota, harga mulai, **Section Karya / Portofolio** (+ tombol simpan **Favorit** untuk Client), **Section Ulasan Klien** terverifikasi, dan CTA **Ajukan Desain** (`/apply/$designerId`)
+- [x] Tambah `pendingComponent`, `errorComponent`, serta unit test validasi profil & portofolio
 
 ---
 

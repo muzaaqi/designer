@@ -11,6 +11,7 @@ import { ClientProfileView } from '@/components/profile/client-profile-view'
 import { DesignerProfileView } from '@/components/profile/designer-profile-view'
 import { ProfileErrorBoundary } from '@/components/profile/profile-error-boundary'
 import { ProfileSkeleton } from '@/components/profile/profile-skeleton'
+import { PublicDesignerProfileView } from '@/components/profile/public-designer-profile-view'
 import { ROOM_CATEGORIES } from '@/lib/schema/domain'
 import {
   DESIGN_STYLE_PRESETS,
@@ -623,5 +624,137 @@ describe('Task 4: Unified /profile Views & Resilience UI', () => {
     expect(routeSource).toContain('requireAuthBeforeLoad')
     expect(routeSource).toContain('pendingComponent: ProfileSkeleton')
     expect(routeSource).toContain('errorComponent: ProfileErrorBoundary')
+  })
+})
+
+describe('Task 5: Public Designer Profile & Landing Link', () => {
+  const clientViewer = {
+    id: 'cli-1',
+    name: 'Dina',
+    email: 'dina@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+
+  const designerViewer = {
+    id: 'des-user-1',
+    name: 'Arunika Studio',
+    email: 'arunika@example.com',
+    image: null,
+    role: 'designer' as const,
+  }
+
+  const publicPayload = {
+    profile: {
+      id: 'des-prof-1',
+      userId: 'des-user-1',
+      name: 'Arunika Studio',
+      avatarUrl: null,
+      bio: 'Spesialis ruang keluarga bergaya Japandi.',
+      city: 'Bandung',
+      startingPrice: 2_500_000,
+      styles: ['Japandi', 'Warm Minimalist'],
+      roomTypes: ['bedroom' as const, 'living_room' as const],
+      lastSeenAt: new Date().toISOString(),
+    },
+    portfolioItems: [
+      {
+        id: 'port-1',
+        designerId: 'des-prof-1',
+        title: 'Kamar Tidur Utama Dago',
+        description: 'Material oak dengan pencahayaan lembut.',
+        imageUrl: 'https://cdn.example.com/1.webp',
+        category: 'bedroom' as const,
+        completionYear: 2025,
+        isCover: true,
+        sortOrder: 0,
+        createdAt: '2026-11-30T08:00:00.000Z',
+        isFavorited: false,
+      },
+      {
+        id: 'port-2',
+        designerId: 'des-prof-1',
+        title: 'Ruang Keluarga Lembang',
+        description: null,
+        imageUrl: 'https://cdn.example.com/2.webp',
+        category: 'living_room' as const,
+        completionYear: 2024,
+        isCover: false,
+        sortOrder: 1,
+        createdAt: '2026-11-29T08:00:00.000Z',
+        isFavorited: true,
+      },
+    ],
+    reviews: [],
+    averageRating: null,
+    reviewCount: 0,
+  }
+
+  it('renders PublicDesignerProfileView inside max-w-7xl without BottomNavigation, showing Client Favorit toggles and Ajukan Desain CTA', () => {
+    const html = renderProfileWithRouter(
+      createElement(PublicDesignerProfileView, {
+        designerId: 'des-prof-1',
+        viewer: clientViewer,
+        data: publicPayload,
+      }),
+    )
+
+    expect(html).toContain('max-w-7xl')
+    expect(html).not.toContain('data-slot="bottom-navigation"')
+    expect(html).toContain('Arunika Studio')
+    expect(html).toContain('Bandung')
+    expect(html).toContain('Mulai dari Rp 2.500.000')
+    expect(html).toContain('Simpan Favorit')
+    expect(html).toContain('Tersimpan')
+    expect(html).toContain('/apply/des-prof-1')
+    expect(html).toContain('Ajukan Desain')
+    expect(html).toContain('Belum ada ulasan')
+  })
+
+  it('hides Client Favorit & Ajukan Desain for Designer viewers and links own profile to /profile', () => {
+    const html = renderProfileWithRouter(
+      createElement(PublicDesignerProfileView, {
+        designerId: 'des-prof-1',
+        viewer: designerViewer,
+        data: publicPayload,
+      }),
+    )
+
+    expect(html).not.toContain('Simpan Favorit')
+    expect(html).not.toContain('/apply/des-prof-1')
+    expect(html).toContain('Edit di Profil Saya')
+    expect(html).toContain('/profile')
+  })
+
+  it('renders clean Not Found state when designer profile is null', () => {
+    const html = renderProfileWithRouter(
+      createElement(PublicDesignerProfileView, {
+        designerId: 'missing-id',
+        viewer: null,
+        data: null,
+      }),
+    )
+
+    expect(html).toContain('max-w-7xl')
+    expect(html).toContain('Profil desainer tidak ditemukan')
+    expect(html).not.toContain('data-slot="bottom-navigation"')
+  })
+
+  it('declares resilient boundaries in /designers/$designerId route and links from Landing DesignersSection', () => {
+    const routeSource = readFileSync(
+      join(process.cwd(), 'src/routes/designers.$designerId.tsx'),
+      'utf8',
+    )
+    expect(routeSource).toContain('redirectIfUnonboardedBeforeLoad')
+    expect(routeSource).toContain('pendingComponent')
+    expect(routeSource).toContain('errorComponent')
+    expect(routeSource).toContain('getPublicDesignerProfileFn')
+
+    const landingDesignersSource = readFileSync(
+      join(process.cwd(), 'src/components/landing/designers-section.tsx'),
+      'utf8',
+    )
+    expect(landingDesignersSource).toContain('/designers/$designerId')
+    expect(landingDesignersSource).toContain('Lihat Profil')
   })
 })
