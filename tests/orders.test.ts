@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { RouterContextProvider } from '@tanstack/react-router'
+import { getRouter } from '@/router'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { SessionUser } from '@/lib/schema/auth'
 import { ORDER_STATUSES } from '@/lib/schema/domain'
 import {
@@ -761,4 +766,197 @@ describe('Task 2: Orders Services, Expiry Enforcement & Atomic Mutations', () =>
     ])
   })
 })
+
+function renderOrdersWithRouter(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(
+    createElement(RouterContextProvider, {
+      router: getRouter(),
+      children: createElement(TooltipProvider, {
+        children: node,
+      }),
+    }),
+  )
+}
+
+describe('Task 3: /orders Unified Hub UI & Route', () => {
+  const clientUser: SessionUser = {
+    id: 'cli-1',
+    name: 'Sinta Client',
+    email: 'sinta@example.com',
+    image: null,
+    role: 'client',
+  }
+
+  const designerUser: SessionUser = {
+    id: 'des-user-1',
+    name: 'Nadia Kusuma Studio',
+    email: 'nadia@example.com',
+    image: null,
+    role: 'designer',
+  }
+
+  const sampleItems = [
+    {
+      id: 'ord-1',
+      briefId: 'brief-1',
+      status: 'offered' as const,
+      roomCategory: 'bedroom' as const,
+      counterpartyUserId: 'des-user-1',
+      counterpartyName: 'Nadia Kusuma Studio',
+      counterpartyAvatarUrl: null,
+      designerProfileId: 'des-prof-1',
+      offeredPrice: 4_500_000,
+      offeredDurationDays: 14,
+      unreadCount: 2,
+      appliedExpiresAt: '2026-12-02T10:00:00.000Z',
+      offerExpiresAt: '2026-12-01T10:00:00.000Z',
+      deadlineAt: null,
+      createdAt: '2026-11-30T08:00:00.000Z',
+      updatedAt: '2026-11-30T10:00:00.000Z',
+    },
+    {
+      id: 'ord-2',
+      briefId: 'brief-2',
+      status: 'in_progress' as const,
+      roomCategory: 'kitchen' as const,
+      counterpartyUserId: 'cli-1',
+      counterpartyName: 'Sinta Client',
+      counterpartyAvatarUrl: null,
+      designerProfileId: 'des-prof-1',
+      offeredPrice: 5_500_000,
+      offeredDurationDays: 10,
+      unreadCount: 0,
+      appliedExpiresAt: '2026-11-28T10:00:00.000Z',
+      offerExpiresAt: null,
+      deadlineAt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString(),
+      createdAt: '2026-11-26T08:00:00.000Z',
+      updatedAt: '2026-11-30T09:00:00.000Z',
+    },
+  ]
+
+  test('renders Client /orders hub with BottomNavigation, status summary, Tabs, quoted price, unread badge, and order link', async () => {
+    const { OrdersHubView } = await import(
+      '@/components/orders/orders-hub-view'
+    )
+
+    const html = renderOrdersWithRouter(
+      createElement(OrdersHubView, {
+        viewer: clientUser,
+        data: {
+          role: 'client',
+          items: [
+            sampleItems[0],
+            {
+              ...sampleItems[1],
+              status: 'applied',
+              offeredPrice: null,
+              offeredDurationDays: null,
+              unreadCount: 0,
+            },
+          ],
+          ledger: null,
+        },
+      }),
+    )
+
+    expect(html).toContain('max-w-4xl')
+    expect(html).toContain('aria-label="Navigasi utama"')
+    expect(html).toContain('data-slot="tabs"')
+    expect(html).toContain('Nadia Kusuma Studio')
+    expect(html).toContain('Kamar Tidur')
+    expect(html).toContain('Penawaran Dikirim')
+    expect(html).toContain('Rp 4.500.000')
+    expect(html).toContain('Menunggu penawaran desainer')
+    expect(html).toContain('2 pesan baru')
+    expect(html).toContain('/orders/ord-1')
+  })
+
+  test('renders Designer /orders hub with Ledger summary, Designer tabs, and duration countdown', async () => {
+    const { OrdersHubView } = await import(
+      '@/components/orders/orders-hub-view'
+    )
+
+    const html = renderOrdersWithRouter(
+      createElement(OrdersHubView, {
+        viewer: designerUser,
+        data: {
+          role: 'designer',
+          items: [sampleItems[1]],
+          ledger: {
+            inEscrowBalance: 5_500_000,
+            availableBalance: 2_000_000,
+          },
+        },
+      }),
+    )
+
+    expect(html).toContain('max-w-4xl')
+    expect(html).toContain('aria-label="Navigasi utama"')
+    expect(html).toContain('Dana di Escrow')
+    expect(html).toContain('Saldo Tersedia')
+    expect(html).toContain('Rp 5.500.000')
+    expect(html).toContain('Rp 2.000.000')
+    expect(html).toContain('Brief Masuk')
+    expect(html).toContain('Berjalan')
+    expect(html).toContain('Sisa')
+    expect(html).toContain('/orders/ord-2')
+  })
+
+  test('renders empty states cleanly for Client and Designer and resilient skeleton/error boundaries + route', async () => {
+    const { OrdersHubView } = await import(
+      '@/components/orders/orders-hub-view'
+    )
+    const { OrdersSkeleton } = await import(
+      '@/components/orders/orders-skeleton'
+    )
+    const { OrdersErrorBoundary } = await import(
+      '@/components/orders/orders-error-boundary'
+    )
+
+    const emptyClientHtml = renderOrdersWithRouter(
+      createElement(OrdersHubView, {
+        viewer: clientUser,
+        data: { role: 'client', items: [], ledger: null },
+      }),
+    )
+    expect(emptyClientHtml).toContain('Belum ada pesanan')
+    expect(emptyClientHtml).toContain('/explore')
+
+    const emptyDesignerHtml = renderOrdersWithRouter(
+      createElement(OrdersHubView, {
+        viewer: designerUser,
+        data: {
+          role: 'designer',
+          items: [],
+          ledger: { inEscrowBalance: 0, availableBalance: 0 },
+        },
+      }),
+    )
+    expect(emptyDesignerHtml).toContain('Belum ada pesanan')
+    expect(emptyDesignerHtml).toContain('/profile')
+
+    const skeletonHtml = renderOrdersWithRouter(createElement(OrdersSkeleton))
+    expect(skeletonHtml).toContain('max-w-4xl')
+    expect(skeletonHtml).toContain('data-slot="skeleton"')
+
+    const errorHtml = renderOrdersWithRouter(
+      createElement(OrdersErrorBoundary, {
+        error: new Error('Gagal memuat daftar pesanan'),
+      }),
+    )
+    expect(errorHtml).toContain('max-w-4xl')
+    expect(errorHtml).toContain('Coba Lagi')
+
+    const routeSource = readFileSync(
+      resolve(process.cwd(), 'src/routes/orders.tsx'),
+      'utf8',
+    )
+    expect(routeSource).toContain("createFileRoute('/orders')")
+    expect(routeSource).toContain('requireAuthBeforeLoad')
+    expect(routeSource).toContain('getOrdersHubFn')
+    expect(routeSource).toContain('pendingComponent: OrdersSkeleton')
+    expect(routeSource).toContain('errorComponent: OrdersErrorBoundary')
+  })
+})
+
 
