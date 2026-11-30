@@ -797,7 +797,13 @@ describe('Final Review Fixes (Important Findings)', () => {
       join(process.cwd(), 'src/components/profile/portfolio-work-dialog.tsx'),
       'utf8',
     )
-    expect(dialogSource).toContain('bg-popover text-popover-foreground')
+    expect(dialogSource).toContain('SelectTrigger')
+
+    const selectUiSource = readFileSync(
+      join(process.cwd(), 'src/components/ui/select.tsx'),
+      'utf8',
+    )
+    expect(selectUiSource).toContain('bg-popover text-popover-foreground')
 
     const designerViewSource = readFileSync(
       join(process.cwd(), 'src/components/profile/designer-profile-view.tsx'),

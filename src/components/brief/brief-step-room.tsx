@@ -11,6 +11,14 @@ import { getRoomCategoryLabel } from '@/lib/schema/profile'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 export interface BriefStepRoomProps {
   roomCategory: RoomCategory
@@ -23,9 +31,6 @@ export interface BriefStepRoomProps {
     value: number,
   ) => void
 }
-
-const SELECT_CLASS_NAME =
-  'flex h-9 w-full rounded-md border border-input bg-popover px-3 py-1 text-base text-popover-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm'
 
 function parseDimensionValue(raw: string): number {
   const cleaned = raw.trim().replace(',', '.')
@@ -84,25 +89,32 @@ export function BriefStepRoom({
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="brief-room-category">Kategori Ruangan</Label>
-        <select
-          id="brief-room-category"
+        <Select
           name="roomCategory"
           value={roomCategory}
-          onChange={(event) =>
-            onChangeRoomCategory(event.target.value as RoomCategory)
-          }
-          className={SELECT_CLASS_NAME}
+          items={ROOM_CATEGORIES.map((room) => ({
+            value: room,
+            label: getRoomCategoryLabel(room),
+          }))}
+          onValueChange={(value) => {
+            if (value) {
+              onChangeRoomCategory(value)
+            }
+          }}
         >
-          {ROOM_CATEGORIES.map((room) => (
-            <option
-              key={room}
-              value={room}
-              className="bg-popover text-popover-foreground"
-            >
-              {getRoomCategoryLabel(room)}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger id="brief-room-category" className="w-full">
+            <SelectValue placeholder="Pilih kategori ruangan" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {ROOM_CATEGORIES.map((room) => (
+                <SelectItem key={room} value={room}>
+                  {getRoomCategoryLabel(room)}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -18,9 +18,18 @@ import {
   getRoomCategoryLabel,
 } from '@/lib/schema/profile'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { cn } from '@/lib/utils'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export interface ExploreFilterBarProps {
   tab: ExploreTab
@@ -32,6 +41,13 @@ export interface ExploreFilterBarProps {
   onUpdateFilters: (next: Partial<ExploreFilters>) => void
   onResetFilters: () => void
 }
+
+interface SelectOptionItem {
+  value: string
+  label: string
+}
+
+const ALL_OPTION_VALUE = '__all__'
 
 function mergeDistinctOptions(
   primary: readonly string[],
@@ -50,8 +66,50 @@ function mergeDistinctOptions(
   return Array.from(seen.values())
 }
 
-const SELECT_CLASS_NAME =
-  'flex h-9 w-full rounded-md border border-input bg-popover px-3 py-1 text-base text-popover-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm'
+function ExploreFacetSelect({
+  id,
+  name,
+  label,
+  value,
+  items,
+  onValueChange,
+}: {
+  id: string
+  name: string
+  label: string
+  value: string
+  items: readonly SelectOptionItem[]
+  onValueChange: (value: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Select
+        name={name}
+        value={value}
+        items={[...items]}
+        onValueChange={(nextValue) => {
+          if (nextValue) {
+            onValueChange(nextValue)
+          }
+        }}
+      >
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue placeholder={label} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
 
 /** Sub-navigation tabs (`Desainer`, `Inspirasi`, `Favorit`) and multi-facet search controls. */
 export function ExploreFilterBar({
@@ -93,6 +151,37 @@ export function ExploreFilterBar({
         { id: 'inspirations', label: 'Inspirasi' },
       ]
 
+  const roomItems: SelectOptionItem[] = [
+    { value: ALL_OPTION_VALUE, label: 'Semua Ruangan' },
+    ...ROOM_CATEGORIES.map((room) => ({
+      value: room,
+      label: getRoomCategoryLabel(room),
+    })),
+  ]
+
+  const styleItems: SelectOptionItem[] = [
+    { value: ALL_OPTION_VALUE, label: 'Semua Gaya' },
+    ...styleOptions.map((style) => ({ value: style, label: style })),
+  ]
+
+  const cityItems: SelectOptionItem[] = [
+    { value: ALL_OPTION_VALUE, label: 'Semua Kota' },
+    ...cityOptions.map((city) => ({ value: city, label: city })),
+  ]
+
+  const priceItems: SelectOptionItem[] = EXPLORE_PRICE_RANGES.map((range) => ({
+    value: range.key,
+    label: range.label,
+  }))
+
+  const ratingItems: SelectOptionItem[] = [
+    { value: ALL_OPTION_VALUE, label: 'Semua Rating' },
+    ...EXPLORE_RATING_OPTIONS.map((rating) => ({
+      value: String(rating),
+      label: `Minimal ${rating.toFixed(1)} bintang`,
+    })),
+  ]
+
   const handleSearchSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const clean = searchDraft.trim()
@@ -113,27 +202,20 @@ export function ExploreFilterBar({
     <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-4 sm:p-5">
       <nav
         aria-label="Kategori penelusuran"
-        className="flex flex-wrap items-center gap-2 border-b border-border pb-3"
+        className="border-b border-border pb-3"
       >
-        {tabItems.map((item) => {
-          const isActive = tab === item.id
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={isActive}
-              onClick={() => onChangeTab(item.id)}
-              className={cn(
-                'rounded-full px-4 py-1.5 text-sm font-medium transition-colors',
-                isActive
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
-            >
-              {item.label}
-            </button>
-          )
-        })}
+        <Tabs
+          value={tab}
+          onValueChange={(nextTab) => onChangeTab(nextTab as ExploreTab)}
+        >
+          <TabsList>
+            {tabItems.map((item) => (
+              <TabsTrigger key={item.id} value={item.id}>
+                {item.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       </nav>
 
       <search className="flex flex-col gap-4">
@@ -161,152 +243,85 @@ export function ExploreFilterBar({
         </form>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="explore-filter-room">Kategori Ruangan</Label>
-            <select
-              id="explore-filter-room"
-              name="room"
-              value={filters.room ?? ''}
-              onChange={(event) => {
-                const value = event.target.value as RoomCategory | ''
-                onUpdateFilters({ room: value || undefined })
-              }}
-              className={SELECT_CLASS_NAME}
-            >
-              <option value="" className="bg-popover text-popover-foreground">
-                Semua Ruangan
-              </option>
-              {ROOM_CATEGORIES.map((room) => (
-                <option
-                  key={room}
-                  value={room}
-                  className="bg-popover text-popover-foreground"
-                >
-                  {getRoomCategoryLabel(room)}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ExploreFacetSelect
+            id="explore-filter-room"
+            name="room"
+            label="Kategori Ruangan"
+            value={filters.room ?? ALL_OPTION_VALUE}
+            items={roomItems}
+            onValueChange={(val) =>
+              onUpdateFilters({
+                room:
+                  val === ALL_OPTION_VALUE
+                    ? undefined
+                    : (val as RoomCategory),
+              })
+            }
+          />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="explore-filter-style">Gaya Desain</Label>
-            <select
-              id="explore-filter-style"
-              name="style"
-              value={filters.style ?? ''}
-              onChange={(event) =>
-                onUpdateFilters({ style: event.target.value || undefined })
-              }
-              className={SELECT_CLASS_NAME}
-            >
-              <option value="" className="bg-popover text-popover-foreground">
-                Semua Gaya
-              </option>
-              {styleOptions.map((style) => (
-                <option
-                  key={style}
-                  value={style}
-                  className="bg-popover text-popover-foreground"
-                >
-                  {style}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ExploreFacetSelect
+            id="explore-filter-style"
+            name="style"
+            label="Gaya Desain"
+            value={filters.style ?? ALL_OPTION_VALUE}
+            items={styleItems}
+            onValueChange={(val) =>
+              onUpdateFilters({
+                style: val === ALL_OPTION_VALUE ? undefined : val,
+              })
+            }
+          />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="explore-filter-city">Kota</Label>
-            <select
-              id="explore-filter-city"
-              name="city"
-              value={filters.city ?? ''}
-              onChange={(event) =>
-                onUpdateFilters({ city: event.target.value || undefined })
-              }
-              className={SELECT_CLASS_NAME}
-            >
-              <option value="" className="bg-popover text-popover-foreground">
-                Semua Kota
-              </option>
-              {cityOptions.map((city) => (
-                <option
-                  key={city}
-                  value={city}
-                  className="bg-popover text-popover-foreground"
-                >
-                  {city}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ExploreFacetSelect
+            id="explore-filter-city"
+            name="city"
+            label="Kota"
+            value={filters.city ?? ALL_OPTION_VALUE}
+            items={cityItems}
+            onValueChange={(val) =>
+              onUpdateFilters({
+                city: val === ALL_OPTION_VALUE ? undefined : val,
+              })
+            }
+          />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="explore-filter-price">Rentang Harga Awal</Label>
-            <select
-              id="explore-filter-price"
-              name="priceRange"
-              value={activePriceKey}
-              onChange={(event) =>
-                handlePriceRangeChange(
-                  event.target.value as ExplorePriceRangeOption['key'],
-                )
-              }
-              className={SELECT_CLASS_NAME}
-            >
-              {EXPLORE_PRICE_RANGES.map((range) => (
-                <option
-                  key={range.key}
-                  value={range.key}
-                  className="bg-popover text-popover-foreground"
-                >
-                  {range.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ExploreFacetSelect
+            id="explore-filter-price"
+            name="priceRange"
+            label="Rentang Harga Awal"
+            value={activePriceKey}
+            items={priceItems}
+            onValueChange={(val) =>
+              handlePriceRangeChange(val as ExplorePriceRangeOption['key'])
+            }
+          />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="explore-filter-rating">Rating Minimum</Label>
-            <select
-              id="explore-filter-rating"
-              name="minRating"
-              value={filters.minRating ? String(filters.minRating) : ''}
-              onChange={(event) => {
-                const raw = event.target.value
-                onUpdateFilters({
-                  minRating: raw ? Number(raw) : undefined,
-                })
-              }}
-              className={SELECT_CLASS_NAME}
-            >
-              <option value="" className="bg-popover text-popover-foreground">
-                Semua Rating
-              </option>
-              {EXPLORE_RATING_OPTIONS.map((rating) => (
-                <option
-                  key={rating}
-                  value={String(rating)}
-                  className="bg-popover text-popover-foreground"
-                >
-                  Minimal {rating.toFixed(1)} bintang
-                </option>
-              ))}
-            </select>
-          </div>
+          <ExploreFacetSelect
+            id="explore-filter-rating"
+            name="minRating"
+            label="Rating Minimum"
+            value={
+              filters.minRating ? String(filters.minRating) : ALL_OPTION_VALUE
+            }
+            items={ratingItems}
+            onValueChange={(val) =>
+              onUpdateFilters({
+                minRating: val === ALL_OPTION_VALUE ? undefined : Number(val),
+              })
+            }
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
           <div className="flex items-center gap-2">
-            <input
+            <Checkbox
               id="explore-online-only"
-              type="checkbox"
               checked={filters.onlineOnly === true}
-              onChange={(event) =>
+              onCheckedChange={(checked) =>
                 onUpdateFilters({
-                  onlineOnly: event.target.checked ? true : undefined,
+                  onlineOnly: checked ? true : undefined,
                 })
               }
-              className="size-4 rounded border border-input accent-primary"
             />
             <Label htmlFor="explore-online-only">Hanya desainer online</Label>
           </div>

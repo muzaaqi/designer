@@ -20,6 +20,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AspectRatio } from '@/components/ui/aspect-ratio'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -30,6 +31,14 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
 export interface PortfolioWorkDialogProps {
@@ -288,25 +297,32 @@ export function PortfolioWorkDialog({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="work-category-select">Kategori Ruangan</Label>
-              <select
-                id="work-category-select"
+              <Select
                 name="category"
                 value={category}
-                onChange={(event) =>
-                  setCategory(event.target.value as RoomCategory)
-                }
-                className="flex h-9 w-full rounded-md border border-input bg-popover px-3 py-1 text-base text-popover-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+                items={ROOM_CATEGORIES.map((room) => ({
+                  value: room,
+                  label: getRoomCategoryLabel(room),
+                }))}
+                onValueChange={(value) => {
+                  if (value) {
+                    setCategory(value)
+                  }
+                }}
               >
-                {ROOM_CATEGORIES.map((room) => (
-                  <option
-                    key={room}
-                    value={room}
-                    className="bg-popover text-popover-foreground"
-                  >
-                    {getRoomCategoryLabel(room)}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="work-category-select" className="w-full">
+                  <SelectValue placeholder="Pilih kategori ruangan" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {ROOM_CATEGORIES.map((room) => (
+                      <SelectItem key={room} value={room}>
+                        {getRoomCategoryLabel(room)}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -340,14 +356,12 @@ export function PortfolioWorkDialog({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <input
+            <Checkbox
               id="work-cover-checkbox"
               name="isCover"
-              type="checkbox"
               checked={isCover}
               disabled={editingItem?.isCover === true}
-              onChange={(event) => setIsCover(event.target.checked)}
-              className="size-4 accent-primary"
+              onCheckedChange={(checked) => setIsCover(checked)}
             />
             <Label htmlFor="work-cover-checkbox">
               {editingItem?.isCover
