@@ -959,4 +959,240 @@ describe('Task 3: /orders Unified Hub UI & Route', () => {
   })
 })
 
+describe('Task 4: /orders/$orderId Workspace Components', () => {
+  const clientUser: SessionUser = {
+    id: 'cli-1',
+    name: 'Sinta Client',
+    email: 'sinta@example.com',
+    image: null,
+    role: 'client',
+  }
+
+  const designerUser: SessionUser = {
+    id: 'des-user-1',
+    name: 'Nadia Kusuma Studio',
+    email: 'nadia@example.com',
+    image: null,
+    role: 'designer',
+  }
+
+  const makeDetailData = (overrides?: {
+    role?: 'client' | 'designer'
+    status?:
+      | 'applied'
+      | 'offered'
+      | 'awaiting_payment'
+      | 'consultation'
+      | 'declined'
+    activeOfferStatus?: 'pending' | 'accepted' | 'declined' | 'superseded'
+  }) => {
+    const status = overrides?.status ?? 'offered'
+    const role = overrides?.role ?? 'client'
+    const offerStatus = overrides?.activeOfferStatus ?? 'pending'
+    const activeOffer =
+      status === 'applied' || status === 'declined'
+        ? null
+        : {
+            id: 'off-1',
+            orderId: 'ord-1',
+            designerId: 'des-user-1',
+            price: 4_500_000,
+            durationDays: 14,
+            deliverables: ['Denah Layout 2D', 'Render 3D Utama'],
+            maxRevisions: 2,
+            status: offerStatus,
+            expiresAt: new Date(Date.now() + 18 * 60 * 60 * 1000).toISOString(),
+            createdAt: '2026-11-30T08:30:00.000Z',
+          }
+
+    return {
+      role,
+      effectiveStatus: status,
+      appliedExpiresAt: new Date(
+        Date.now() + 36 * 60 * 60 * 1000,
+      ).toISOString(),
+      unreadCount: 1,
+      order: {
+        id: 'ord-1',
+        briefId: 'brief-1',
+        clientId: 'cli-1',
+        clientName: 'Sinta Client',
+        clientAvatarUrl: null,
+        designerId: 'des-user-1',
+        designerProfileId: 'des-prof-1',
+        designerName: 'Nadia Kusuma Studio',
+        designerAvatarUrl: null,
+        designerLastSeenAt: new Date().toISOString(),
+        status,
+        declineReason:
+          status === 'declined' ? 'Jadwal penuh hingga akhir bulan' : null,
+        activeOfferId: activeOffer?.id ?? null,
+        workStartedAt: null,
+        deadlineAt: null,
+        completedAt: null,
+        revisionsUsed: 0,
+        createdAt: '2026-11-30T08:00:00.000Z',
+        updatedAt: '2026-11-30T09:00:00.000Z',
+      },
+      brief: {
+        id: 'brief-1',
+        roomCategory: 'bedroom' as const,
+        lengthM: 3.5,
+        widthM: 4.2,
+        ceilingHeightM: 3.0,
+        floorAreaM2: 14.7,
+        roomPhotoKeys: ['briefs/cli-1/p1.webp', 'briefs/cli-1/p2.webp'],
+        signedPhotoUrls: [
+          'https://r2.signed.example.com/briefs/cli-1/p1.webp',
+          'https://r2.signed.example.com/briefs/cli-1/p2.webp',
+        ],
+        sketchKey: 'briefs/cli-1/denah.pdf',
+        signedSketchUrl: 'https://r2.signed.example.com/briefs/cli-1/denah.pdf',
+        stylePreference: 'Japandi',
+        budgetMin: 3_000_000,
+        budgetMax: 5_000_000,
+        constraintsNotes: 'Jendela utama menghadap timur',
+        inspirationUrls: ['https://cdn.example.com/insp.webp'],
+        createdAt: '2026-11-30T08:00:00.000Z',
+      },
+      offers: activeOffer ? [activeOffer] : [],
+      activeOffer,
+      messagesPreview: [
+        {
+          id: 'msg-1',
+          senderId: 'cli-1',
+          senderName: 'Sinta Client',
+          messageType: 'text' as const,
+          content: 'Halo desainer, mohon tinjau ukuran kamar saya.',
+          createdAt: '2026-11-30T08:05:00.000Z',
+          readAt: null,
+        },
+      ],
+    }
+  }
+
+  test('renders OrderDetailView inside max-w-4xl without BottomNavigation, showing timeline, Brief Card photos, and integrated #order-chat', async () => {
+    const { OrderDetailView } = await import(
+      '@/components/orders/order-detail-view'
+    )
+
+    const html = renderOrdersWithRouter(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        data: makeDetailData({ role: 'client', status: 'offered' }),
+      }),
+    )
+
+    expect(html).toContain('max-w-4xl')
+    expect(html).not.toContain('aria-label="Navigasi utama"')
+    expect(html).toContain('#order-chat')
+    expect(html).toContain('Chat Pesanan')
+    expect(html).toContain('14.7 m²')
+    expect(html).toContain('https://r2.signed.example.com/briefs/cli-1/p1.webp')
+    expect(html).toContain('https://r2.signed.example.com/briefs/cli-1/denah.pdf')
+    expect(html).toContain('Jendela utama menghadap timur')
+    expect(html).toContain('Terima &amp; Bayar')
+    expect(html).toContain('Tolak Penawaran')
+    expect(html).toContain('Batalkan Pesanan')
+
+    const aspectBlocks =
+      html.match(/<div[^>]*data-slot="aspect-ratio"[^>]*>[\s\S]*?<\/div>/g) ?? []
+    expect(aspectBlocks.length).toBeGreaterThanOrEqual(2)
+    for (const block of aspectBlocks) {
+      expect(block).not.toContain('<button')
+    }
+  })
+
+  test('renders Designer offer/supersede controls when editable and locks scope/price after payment', async () => {
+    const { OrderDetailView } = await import(
+      '@/components/orders/order-detail-view'
+    )
+
+    const appliedDesignerHtml = renderOrdersWithRouter(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: designerUser,
+        data: makeDetailData({ role: 'designer', status: 'applied' }),
+      }),
+    )
+    expect(appliedDesignerHtml).toContain('Kirim Penawaran')
+    expect(appliedDesignerHtml).toContain('Tolak Brief')
+
+    const offeredDesignerHtml = renderOrdersWithRouter(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: designerUser,
+        data: makeDetailData({ role: 'designer', status: 'offered' }),
+      }),
+    )
+    expect(offeredDesignerHtml).toContain('menggantikan')
+
+    const lockedDesignerHtml = renderOrdersWithRouter(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: designerUser,
+        data: makeDetailData({
+          role: 'designer',
+          status: 'consultation',
+          activeOfferStatus: 'accepted',
+        }),
+      }),
+    )
+    expect(lockedDesignerHtml).toContain('Harga &amp; lingkup terkunci')
+    expect(lockedDesignerHtml).not.toContain('Kirim Penawaran Baru')
+  })
+
+  test('renders Client awaiting_payment payment link and Not Found / skeleton / error boundaries cleanly', async () => {
+    const { OrderDetailView } = await import(
+      '@/components/orders/order-detail-view'
+    )
+    const { OrderDetailSkeleton } = await import(
+      '@/components/orders/order-detail-skeleton'
+    )
+    const { OrderDetailErrorBoundary } = await import(
+      '@/components/orders/order-detail-error-boundary'
+    )
+
+    const awaitingHtml = renderOrdersWithRouter(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        data: makeDetailData({
+          role: 'client',
+          status: 'awaiting_payment',
+          activeOfferStatus: 'accepted',
+        }),
+      }),
+    )
+    expect(awaitingHtml).toContain('/orders/ord-1/payment')
+    expect(awaitingHtml).toContain('Batalkan Pesanan')
+
+    const notFoundHtml = renderOrdersWithRouter(
+      createElement(OrderDetailView, {
+        orderId: 'ord-missing',
+        viewer: clientUser,
+        data: null,
+      }),
+    )
+    expect(notFoundHtml).toContain('Pesanan tidak ditemukan')
+    expect(notFoundHtml).toContain('/orders')
+
+    const skeletonHtml = renderOrdersWithRouter(
+      createElement(OrderDetailSkeleton),
+    )
+    expect(skeletonHtml).toContain('max-w-4xl')
+    expect(skeletonHtml).toContain('data-slot="skeleton"')
+
+    const errorHtml = renderOrdersWithRouter(
+      createElement(OrderDetailErrorBoundary, {
+        error: new Error('Gagal memuat detail pesanan'),
+      }),
+    )
+    expect(errorHtml).toContain('max-w-4xl')
+    expect(errorHtml).toContain('Coba Lagi')
+  })
+})
+
+
 
