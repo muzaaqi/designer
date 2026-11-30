@@ -758,3 +758,58 @@ describe('Task 5: Public Designer Profile & Landing Link', () => {
     expect(landingDesignersSource).toContain('Lihat Profil')
   })
 })
+
+describe('Final Review Fixes (Important Findings)', () => {
+  it('throws readable Indonesian errors instead of raw Zod JSON for negative price and pre-1980 completionYear', () => {
+    let priceErrMessage = ''
+    try {
+      normalizeDesignerProfileInput({
+        bio: null,
+        city: null,
+        startingPrice: -100,
+        styles: [],
+        roomTypes: [],
+      })
+    } catch (err) {
+      priceErrMessage = err instanceof Error ? err.message : ''
+    }
+
+    expect(priceErrMessage).toContain('Harga mulai')
+    expect(priceErrMessage).not.toContain('Too small')
+    expect(priceErrMessage).not.toContain('[')
+
+    const oldYear = portfolioWorkCreateSchema.safeParse({
+      title: 'Arsip Lama',
+      imageUrl: 'https://cdn.example.com/1.webp',
+      category: 'bedroom',
+      completionYear: 1979,
+    })
+    expect(oldYear.success).toBe(false)
+    if (!oldYear.success) {
+      expect(oldYear.error.issues[0]?.message).toBe(
+        'Tahun pengerjaan minimal 1980.',
+      )
+    }
+  })
+
+  it('guards Dark-Mode select readability, concurrent cover mutations, and presence errors', () => {
+    const dialogSource = readFileSync(
+      join(process.cwd(), 'src/components/profile/portfolio-work-dialog.tsx'),
+      'utf8',
+    )
+    expect(dialogSource).toContain('bg-popover text-popover-foreground')
+
+    const designerViewSource = readFileSync(
+      join(process.cwd(), 'src/components/profile/designer-profile-view.tsx'),
+      'utf8',
+    )
+    expect(designerViewSource).toContain('busyPortfolioId !== null')
+    expect(designerViewSource).toContain('presenceError')
+
+    const profileServiceSource = readFileSync(
+      join(process.cwd(), 'src/server/services/profile.ts'),
+      'utf8',
+    )
+    expect(profileServiceSource).toContain(".for('update')")
+  })
+})

@@ -295,10 +295,14 @@ export function PortfolioWorkDialog({
                 onChange={(event) =>
                   setCategory(event.target.value as RoomCategory)
                 }
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 md:text-sm"
+                className="flex h-9 w-full rounded-md border border-input bg-popover px-3 py-1 text-base text-popover-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
               >
                 {ROOM_CATEGORIES.map((room) => (
-                  <option key={room} value={room}>
+                  <option
+                    key={room}
+                    value={room}
+                    className="bg-popover text-popover-foreground"
+                  >
                     {getRoomCategoryLabel(room)}
                   </option>
                 ))}

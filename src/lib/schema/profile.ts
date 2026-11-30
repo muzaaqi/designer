@@ -122,11 +122,7 @@ export function normalizeDesignerProfileInput(
         throw new Error('Harga mulai harus berupa bilangan bulat rupiah.')
       }
       if (numericPrice < 0) {
-        return designerProfileInputSchema.parse({
-          startingPrice: numericPrice,
-          styles: [],
-          roomTypes: [],
-        })
+        throw new Error('Harga mulai tidak boleh bernilai negatif.')
       }
       parsedPrice = numericPrice === 0 ? null : numericPrice
     }
@@ -148,13 +144,22 @@ export function normalizeDesignerProfileInput(
 
   const uniqueRooms = Array.from(new Set(raw.roomTypes))
 
-  return designerProfileInputSchema.parse({
+  const validated = designerProfileInputSchema.safeParse({
     bio: trimmedBio || null,
     city: trimmedCity || null,
     startingPrice: parsedPrice,
     styles: uniqueStyles,
     roomTypes: uniqueRooms,
   })
+
+  if (!validated.success) {
+    throw new Error(
+      validated.error.issues[0]?.message ||
+        'Data pengaturan profil studio tidak valid.',
+    )
+  }
+
+  return validated.data
 }
 
 function validateDynamicCompletionYear(
@@ -177,7 +182,12 @@ function validateDynamicCompletionYear(
 /** Create schema for designer portfolio work with dynamic upper-year bound check. */
 export const portfolioWorkCreateSchema = portfolioItemInputSchema
   .extend({
-    completionYear: z.number().int().min(1980).nullable().optional(),
+    completionYear: z
+      .number()
+      .int('Tahun pengerjaan harus berupa angka bulat.')
+      .min(1980, 'Tahun pengerjaan minimal 1980.')
+      .nullable()
+      .optional(),
   })
   .superRefine((data, ctx) => {
     validateDynamicCompletionYear(data.completionYear, ctx)
@@ -188,7 +198,12 @@ export type PortfolioWorkCreateInput = z.infer<typeof portfolioWorkCreateSchema>
 export const portfolioWorkUpdateSchema = portfolioItemInputSchema
   .extend({
     portfolioItemId: z.string().trim().min(1),
-    completionYear: z.number().int().min(1980).nullable().optional(),
+    completionYear: z
+      .number()
+      .int('Tahun pengerjaan harus berupa angka bulat.')
+      .min(1980, 'Tahun pengerjaan minimal 1980.')
+      .nullable()
+      .optional(),
   })
   .superRefine((data, ctx) => {
     validateDynamicCompletionYear(data.completionYear, ctx)

@@ -453,6 +453,17 @@ export async function createPortfolioItemLogic(
   })
 }
 
+async function lockDesignerProfileInTx(
+  tx: Pick<typeof db, 'select'>,
+  profileId: string,
+): Promise<void> {
+  await tx
+    .select({ id: designerProfiles.id })
+    .from(designerProfiles)
+    .where(eq(designerProfiles.id, profileId))
+    .for('update')
+}
+
 export async function createPortfolioItem(
   headers: Headers,
   input: PortfolioWorkCreateInput,
@@ -463,6 +474,7 @@ export async function createPortfolioItem(
   const profile = await ensureDesignerProfileInDb(sessionUser)
 
   return db.transaction(async (tx) => {
+    await lockDesignerProfileInTx(tx, profile.id)
     return createPortfolioItemLogic(sessionUser, input, {
       ensureDesignerProfile: async () => profile,
       listPortfolioForDesigner: async (designerProfileId) =>
@@ -582,6 +594,7 @@ export async function updatePortfolioItem(
   const profile = await ensureDesignerProfileInDb(sessionUser)
 
   return db.transaction(async (tx) => {
+    await lockDesignerProfileInTx(tx, profile.id)
     return updatePortfolioItemLogic(sessionUser, input, {
       ensureDesignerProfile: async () => profile,
       findPortfolioItemById: async (portfolioItemId) => {
@@ -684,6 +697,7 @@ export async function deletePortfolioItem(
   const profile = await ensureDesignerProfileInDb(sessionUser)
 
   return db.transaction(async (tx) => {
+    await lockDesignerProfileInTx(tx, profile.id)
     return deletePortfolioItemLogic(sessionUser, input, {
       ensureDesignerProfile: async () => profile,
       findPortfolioItemById: async (portfolioItemId) => {
@@ -783,6 +797,7 @@ export async function setCoverPortfolioItem(
   const profile = await ensureDesignerProfileInDb(sessionUser)
 
   return db.transaction(async (tx) => {
+    await lockDesignerProfileInTx(tx, profile.id)
     return setCoverPortfolioItemLogic(sessionUser, input, {
       ensureDesignerProfile: async () => profile,
       findPortfolioItemById: async (portfolioItemId) => {

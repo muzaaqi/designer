@@ -84,9 +84,12 @@ export async function generateR2PresignedPutUrl(
     expiresIn: params.expiresInSeconds ?? 900, // 15 mins default
   })
 
-  const publicUrl = env.R2_PUBLIC_URL
-    ? `${env.R2_PUBLIC_URL.replace(/\/$/, '')}/${params.key}`
-    : undefined
+  const trimmedPublicUrl = env.R2_PUBLIC_URL?.trim().replace(/\/+$/, '')
+  const publicUrl =
+    trimmedPublicUrl &&
+    z.url({ protocol: /^https?$/ }).safeParse(trimmedPublicUrl).success
+      ? `${trimmedPublicUrl}/${params.key}`
+      : undefined
 
   return {
     uploadUrl,

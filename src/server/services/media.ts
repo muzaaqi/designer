@@ -186,7 +186,11 @@ export async function requestUploadUrlLogic(
     mimeType: data.mimeType,
   })
 
-  return uploadUrlResultSchema.parse(signed)
+  return uploadUrlResultSchema.parse({
+    uploadUrl: signed.uploadUrl,
+    objectKey: signed.objectKey,
+    publicUrl: requirePublicUrl ? signed.publicUrl : undefined,
+  })
 }
 
 /** Live server helper issuing a scoped R2 Presigned PUT URL for authenticated users. */

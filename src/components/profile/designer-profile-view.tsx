@@ -87,6 +87,7 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [isRefreshingPresence, setIsRefreshingPresence] = useState(false)
+  const [presenceError, setPresenceError] = useState<string | null>(null)
   const [portfolioError, setPortfolioError] = useState<string | null>(null)
   const [busyPortfolioId, setBusyPortfolioId] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -132,10 +133,17 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
   const statusLabel = formatLastSeenLabel(profile.lastSeenAt)
 
   const handleRefreshPresence = async () => {
+    setPresenceError(null)
     setIsRefreshingPresence(true)
     try {
       const result = await refreshDesignerPresenceFn()
       setProfile((prev) => ({ ...prev, lastSeenAt: result.lastSeenAt }))
+    } catch (err) {
+      setPresenceError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memperbarui status online. Periksa koneksi lalu coba lagi.',
+      )
     } finally {
       setIsRefreshingPresence(false)
     }
@@ -322,6 +330,13 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
                 Perbarui Status Online
               </Button>
             </div>
+            {presenceError && (
+              <Alert variant="destructive">
+                <AlertCircleIcon />
+                <AlertTitle>Gagal memperbarui status</AlertTitle>
+                <AlertDescription>{presenceError}</AlertDescription>
+              </Alert>
+            )}
           </CardContent>
         </Card>
 
@@ -615,6 +630,7 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
 
             <Button
               type="button"
+              disabled={busyPortfolioId !== null}
               onClick={() => {
                 setEditingWork(null)
                 setDialogOpen(true)
@@ -649,6 +665,7 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
                 <Button
                   type="button"
                   variant="navy-outline"
+                  disabled={busyPortfolioId !== null}
                   onClick={() => {
                     setEditingWork(null)
                     setDialogOpen(true)
@@ -662,7 +679,7 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {portfolioItems.map((item) => {
-                const isBusy = busyPortfolioId === item.id
+                const anyPortfolioBusy = busyPortfolioId !== null
                 return (
                   <Card key={item.id} variant="media-top">
                     <AspectRatio ratio={16 / 10}>
@@ -695,7 +712,7 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={isBusy}
+                          disabled={anyPortfolioBusy}
                           onClick={() => {
                             setEditingWork(item)
                             setDialogOpen(true)
@@ -709,7 +726,7 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={isBusy}
+                            disabled={anyPortfolioBusy}
                             onClick={() => {
                               void handleSetCover(item.id)
                             }}
@@ -722,7 +739,7 @@ export function DesignerProfileView({ data }: DesignerProfileViewProps) {
                           type="button"
                           size="sm"
                           variant="destructive"
-                          disabled={isBusy}
+                          disabled={anyPortfolioBusy}
                           onClick={() => {
                             void handleDeleteWork(item.id)
                           }}

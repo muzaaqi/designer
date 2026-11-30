@@ -349,3 +349,39 @@ describe('Task 1: R2 Media Schemas, WebP Helpers & Authorized URL Services', () 
     ])
   })
 })
+
+describe('Final Review Fixes (Important Findings)', () => {
+  const clientUser = {
+    id: 'cli-1',
+    name: 'Dina',
+    email: 'dina@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+
+  it('strips publicUrl from private upload responses even when signPutUrl provides one', async () => {
+    const privateBriefUpload = await requestUploadUrlLogic(
+      clientUser,
+      {
+        purpose: 'brief_photo',
+        fileName: 'kamar.webp',
+        mimeType: 'image/webp',
+        sizeBytes: 120_000,
+      },
+      {
+        isConfigured: () => true,
+        createUuid: () => 'uuid-priv',
+        signPutUrl: async ({ key }) => ({
+          uploadUrl: `https://r2.example.com/put/${key}`,
+          objectKey: key,
+          publicUrl: `https://cdn.example.com/${key}`,
+        }),
+      },
+    )
+
+    expect(privateBriefUpload.objectKey).toBe(
+      'briefs/cli-1/uuid-priv-kamar.webp',
+    )
+    expect(privateBriefUpload.publicUrl).toBeUndefined()
+  })
+})
