@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'bun:test'
 import {
   approveOrderDesignInputSchema,
@@ -17,12 +19,18 @@ import {
   uploadDeliveryFinalFile,
   uploadDeliveryPreviewImage,
 } from '@/lib/media/delivery-upload'
-import { orderDetailDataSchema } from '@/lib/schema/orders'
-import type { SessionUser } from '@/lib/schema/auth'
 import {
+  computeDesignerLedgerSummary,
+  orderDetailDataSchema,
+} from '@/lib/schema/orders'
+import type { SessionUser } from '@/lib/schema/auth'
+import { getOrderDetailLogic } from '@/server/services/orders'
+import {
+  approveOrderDesignLogic,
   requestOrderRevisionLogic,
   startOrderWorkLogic,
   submitDeliveryVersionLogic,
+  submitOrderReviewLogic,
 } from '@/server/services/deliveries'
 import type {
   DeliveryServiceDeps,
@@ -587,6 +595,53 @@ function createFakeDeliveryEnv(
       store.messages.push(msg)
       return msg
     },
+    approveOrderDesignInTx: async (payload) => {
+      for (const delivery of store.deliveries) {
+        if (delivery.orderId === payload.orderId) {
+          delivery.isFinalApproved = delivery.id === payload.deliveryId
+        }
+      }
+      store.order = {
+        ...store.order,
+        status: 'completed',
+        completedAt: payload.completedAt,
+        updatedAt: payload.completedAt,
+      }
+      const alreadyExists = store.ledgerEntries.some(
+        (e) =>
+          e.orderId === payload.orderId && e.entryType === 'escrow_release',
+      )
+      if (!alreadyExists) {
+        store.ledgerEntries.push({
+          orderId: payload.orderId,
+          designerId: payload.designerId,
+          entryType: 'escrow_release',
+          amount: payload.amount,
+          notes: payload.notes,
+          createdAt: payload.completedAt,
+        })
+      }
+    },
+    findReviewByOrderId: async (orderId) =>
+      store.reviews.find((r) => r.orderId === orderId) ?? null,
+    insertOrderReview: async (payload) => {
+      if (store.reviews.some((r) => r.orderId === payload.orderId)) {
+        const err = new Error('duplicate key value violates unique constraint')
+        ;(err as { code?: string }).code = '23505'
+        throw err
+      }
+      const row = {
+        id: `rev-${seq++}`,
+        orderId: payload.orderId,
+        clientId: payload.clientId,
+        designerId: payload.designerId,
+        rating: payload.rating,
+        comment: payload.comment,
+        createdAt: payload.createdAt,
+      }
+      store.reviews.push(row)
+      return row
+    },
   })
 
   const nowDate = new Date('2026-11-30T12:00:00.000Z')
@@ -832,4 +887,309 @@ describe('Task 2: Server Domain Service — Start Work, Versioned Delivery & Rev
     expect(failStore.order.revisionsUsed).toBe(0)
   })
 })
+
+describe('Task 3: Atomic Approval, Escrow Release, Download Unlock, Reviews & Server Functions', () => {
+  const clientUser = makeSessionUser({ id: 'cli-1', role: 'client' })
+  const designerUser = makeSessionUser({ id: 'des-1', role: 'designer' })
+  const outsiderUser = makeSessionUser({ id: 'usr-99', role: 'client' })
+
+  it('approveOrderDesignLogic transitions to completed, flags approved version, releases escrow once, and overrides exhausted revisions', async () => {
+    const { store, deps } = createFakeDeliveryEnv({
+      status: 'delivered',
+      revisionsUsed: 2,
+    })
+    store.deliveries.push(
+      {
+        id: 'del-1',
+        orderId: 'ord-1',
+        versionNumber: 1,
+        versionLabel: 'v1',
+        previewUrls: ['orders/ord-1/delivery_preview/des-1/11111111-v1.webp'],
+        finalFileKeys: ['orders/ord-1/delivery_final/des-1/11111111-v1.zip'],
+        designerNotes: 'Konsep v1',
+        isFinalApproved: false,
+        createdAt: new Date('2026-11-29T10:00:00.000Z'),
+      },
+      {
+        id: 'del-2',
+        orderId: 'ord-1',
+        versionNumber: 2,
+        versionLabel: 'Final',
+        previewUrls: ['orders/ord-1/delivery_preview/des-1/22222222-final.webp'],
+        finalFileKeys: ['orders/ord-1/delivery_final/des-1/22222222-final.zip'],
+        designerNotes: 'Versi final',
+        isFinalApproved: false,
+        createdAt: new Date('2026-11-30T10:00:00.000Z'),
+      },
+    )
+
+    // Non-client forbidden
+    await expect(
+      approveOrderDesignLogic(designerUser, { orderId: 'ord-1' }, deps),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+    await expect(
+      approveOrderDesignLogic(outsiderUser, { orderId: 'ord-1' }, deps),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    // Invalid deliveryId rejected
+    await expect(
+      approveOrderDesignLogic(
+        clientUser,
+        { orderId: 'ord-1', deliveryId: 'del-nonexistent' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', statusCode: 404 })
+
+    // Missing payment_received ledger rejected cleanly
+    const { store: unpaidStore, deps: unpaidDeps } = createFakeDeliveryEnv(
+      { status: 'delivered' },
+      { hasPaymentLedger: false },
+    )
+    unpaidStore.deliveries.push({ ...store.deliveries[0] })
+    await expect(
+      approveOrderDesignLogic(clientUser, { orderId: 'ord-1' }, unpaidDeps),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+
+    // Approve succeeds even with revisionsUsed === maxRevisions (2/2)
+    const approval = await approveOrderDesignLogic(
+      clientUser,
+      { orderId: 'ord-1' },
+      deps,
+    )
+    expect(approval.status).toBe('completed')
+    expect(approval.approvedDeliveryId).toBe('del-2')
+    expect(approval.releasedAmount).toBe(5_000_000)
+    expect(store.order.status).toBe('completed')
+    expect(store.order.completedAt?.toISOString()).toBe(approval.completedAt)
+    expect(store.deliveries.find((d) => d.id === 'del-1')?.isFinalApproved).toBe(
+      false,
+    )
+    expect(store.deliveries.find((d) => d.id === 'del-2')?.isFinalApproved).toBe(
+      true,
+    )
+
+    const releaseEntries = store.ledgerEntries.filter(
+      (e) => e.entryType === 'escrow_release',
+    )
+    expect(releaseEntries).toHaveLength(1)
+    expect(releaseEntries[0]?.amount).toBe(5_000_000)
+    expect(computeDesignerLedgerSummary(store.ledgerEntries)).toEqual({
+      inEscrowBalance: 0,
+      availableBalance: 5_000_000,
+    })
+
+    // Second / double approval fails 409 without duplicating escrow_release
+    await expect(
+      approveOrderDesignLogic(clientUser, { orderId: 'ord-1' }, deps),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+    expect(
+      store.ledgerEntries.filter((e) => e.entryType === 'escrow_release'),
+    ).toHaveLength(1)
+  })
+
+  it('getOrderDetailLogic strips signedFinalUrls before completed for Client and unlocks on completed (FR-18)', async () => {
+    const baseSnapshot = {
+      order: {
+        id: 'ord-1',
+        briefId: 'brf-1',
+        clientId: 'cli-1',
+        clientName: 'Dina',
+        clientAvatarUrl: null,
+        designerId: 'des-1',
+        designerProfileId: 'prof-1',
+        designerName: 'Arunika Studio',
+        designerAvatarUrl: null,
+        designerLastSeenAt: null,
+        status: 'delivered' as const,
+        declineReason: null,
+        activeOfferId: 'off-1',
+        workStartedAt: '2026-11-29T09:00:00.000Z',
+        deadlineAt: '2026-12-04T09:00:00.000Z',
+        paymentExpiresAt: null,
+        completedAt: null,
+        revisionsUsed: 0,
+        createdAt: '2026-11-28T09:00:00.000Z',
+        updatedAt: '2026-11-30T09:00:00.000Z',
+      },
+      brief: {
+        id: 'brf-1',
+        roomCategory: 'living_room' as const,
+        lengthM: 5,
+        widthM: 4,
+        ceilingHeightM: 3,
+        floorAreaM2: 20,
+        roomPhotoKeys: [],
+        sketchKey: null,
+        stylePreference: 'Japandi',
+        budgetMin: 3_000_000,
+        budgetMax: 6_000_000,
+        constraintsNotes: null,
+        inspirationUrls: [],
+        createdAt: '2026-11-28T09:00:00.000Z',
+      },
+      offers: [
+        {
+          id: 'off-1',
+          orderId: 'ord-1',
+          designerId: 'des-1',
+          price: 5_000_000,
+          durationDays: 5,
+          deliverables: ['Denah 2D', 'Render 3D'],
+          maxRevisions: 2,
+          status: 'accepted' as const,
+          expiresAt: '2026-11-29T09:00:00.000Z',
+          createdAt: '2026-11-28T10:00:00.000Z',
+        },
+      ],
+      messagesPreview: [],
+      unreadCount: 0,
+      deliveries: [
+        {
+          id: 'del-1',
+          orderId: 'ord-1',
+          versionNumber: 1,
+          versionLabel: 'v1',
+          previewUrls: ['orders/ord-1/delivery_preview/des-1/11111111-render.webp'],
+          finalFileKeys: ['orders/ord-1/delivery_final/des-1/11111111-paket.zip'],
+          designerNotes: 'Render konsep awal',
+          isFinalApproved: false,
+          createdAt: '2026-11-30T09:00:00.000Z',
+        },
+      ],
+      review: null,
+    }
+
+    const r2Sign = async (key: string) => `https://signed.example.com/${key}`
+
+    // Client on 'delivered': preview signed, final strictly empty []
+    const clientDelivered = await getOrderDetailLogic(clientUser, 'ord-1', {
+      isDbConfigured: () => true,
+      isR2Configured: () => true,
+      signGetUrl: r2Sign,
+      loadDetailSnapshot: async () => baseSnapshot,
+    })
+    expect(clientDelivered?.deliveries).toHaveLength(1)
+    expect(clientDelivered?.deliveries?.[0]?.signedPreviewUrls).toEqual([
+      'https://signed.example.com/orders/ord-1/delivery_preview/des-1/11111111-render.webp',
+    ])
+    expect(clientDelivered?.deliveries?.[0]?.finalFileKeys).toHaveLength(1)
+    expect(clientDelivered?.deliveries?.[0]?.signedFinalUrls).toEqual([])
+
+    // Designer on 'delivered': can access own uploaded final files
+    const designerDelivered = await getOrderDetailLogic(designerUser, 'ord-1', {
+      isDbConfigured: () => true,
+      isR2Configured: () => true,
+      signGetUrl: r2Sign,
+      loadDetailSnapshot: async () => baseSnapshot,
+    })
+    expect(designerDelivered?.deliveries?.[0]?.signedFinalUrls).toEqual([
+      'https://signed.example.com/orders/ord-1/delivery_final/des-1/11111111-paket.zip',
+    ])
+
+    // Client on 'completed': final download URLs unlocked + review hydrated
+    const completedSnapshot = {
+      ...baseSnapshot,
+      order: {
+        ...baseSnapshot.order,
+        status: 'completed' as const,
+        completedAt: '2026-11-30T11:00:00.000Z',
+      },
+      deliveries: [
+        {
+          ...baseSnapshot.deliveries[0],
+          isFinalApproved: true,
+        },
+      ],
+      review: {
+        id: 'rev-1',
+        orderId: 'ord-1',
+        clientId: 'cli-1',
+        designerId: 'des-1',
+        rating: 5,
+        comment: 'Presisi sekali hasilnya.',
+        createdAt: '2026-11-30T11:30:00.000Z',
+      },
+    }
+    const clientCompleted = await getOrderDetailLogic(clientUser, 'ord-1', {
+      isDbConfigured: () => true,
+      isR2Configured: () => true,
+      signGetUrl: r2Sign,
+      loadDetailSnapshot: async () => completedSnapshot,
+    })
+    expect(clientCompleted?.deliveries?.[0]?.signedFinalUrls).toEqual([
+      'https://signed.example.com/orders/ord-1/delivery_final/des-1/11111111-paket.zip',
+    ])
+    expect(clientCompleted?.review?.rating).toBe(5)
+  })
+
+  it('submitOrderReviewLogic enforces completed order, client ownership, integer 1..5 rating, and single review constraint', async () => {
+    const { store, deps } = createFakeDeliveryEnv({ status: 'delivered' })
+
+    await expect(
+      submitOrderReviewLogic(
+        clientUser,
+        { orderId: 'ord-1', rating: 5, comment: 'Belum selesai.' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+
+    store.order.status = 'completed'
+    store.order.completedAt = new Date('2026-11-30T11:00:00.000Z')
+
+    await expect(
+      submitOrderReviewLogic(
+        designerUser,
+        { orderId: 'ord-1', rating: 5 },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    await expect(
+      submitOrderReviewLogic(clientUser, { orderId: 'ord-1', rating: 6 }, deps),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR', statusCode: 400 })
+
+    const created = await submitOrderReviewLogic(
+      clientUser,
+      { orderId: 'ord-1', rating: 5, comment: '  Pengerjaan sangat rapi.  ' },
+      deps,
+    )
+    expect(created.rating).toBe(5)
+    expect(created.comment).toBe('Pengerjaan sangat rapi.')
+    expect(store.reviews).toHaveLength(1)
+
+    await expect(
+      submitOrderReviewLogic(
+        clientUser,
+        { orderId: 'ord-1', rating: 4, comment: 'Coba ulas lagi' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+  })
+
+  it('isolates server-only modules from src/server/functions/deliveries.ts and exports expected functions', async () => {
+    const fnSource = readFileSync(
+      resolve(process.cwd(), 'src/server/functions/deliveries.ts'),
+      'utf8',
+    )
+    const staticImports =
+      fnSource.match(/^import\s+[\s\S]*?from\s+['"][^'"]+['"]/gm) ?? []
+    for (const line of staticImports) {
+      expect(line).not.toContain('@/server/db')
+      expect(line).not.toContain('@/server/env')
+      expect(line).not.toContain('@/server/auth')
+      expect(line).not.toContain('@/server/services/r2')
+      expect(line).not.toContain('drizzle-orm')
+    }
+
+    const deliveryFns = await import('@/server/functions/deliveries')
+    expect(Object.keys(deliveryFns).sort()).toEqual([
+      'approveOrderDesignFn',
+      'requestOrderRevisionFn',
+      'startOrderWorkFn',
+      'submitDeliveryVersionFn',
+      'submitOrderReviewFn',
+    ])
+  })
+})
+
 

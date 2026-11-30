@@ -1,13 +1,15 @@
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { db } from '@/server/db/index.ts'
 import {
   briefs,
+  deliveries,
   designerProfiles,
   ledgerEntries,
   messages,
   offers,
   orders,
   payments,
+  reviews,
   user,
 } from '@/server/db/schema/index.ts'
 import { getServerEnv } from '@/server/env.ts'
@@ -18,6 +20,14 @@ import {
   isR2Configured,
 } from '@/server/services/r2.ts'
 import { calculateFloorAreaM2 } from '@/lib/schema/brief.ts'
+import {
+  orderDeliveryItemSchema,
+  orderReviewItemSchema,
+} from '@/lib/schema/deliveries.ts'
+import type {
+  OrderDeliveryItem,
+  OrderReviewItem,
+} from '@/lib/schema/deliveries.ts'
 import { roomCategorySchema } from '@/lib/schema/domain.ts'
 import { isSafeObjectKey } from '@/lib/schema/media.ts'
 import {
@@ -167,6 +177,26 @@ export interface DetailSnapshot {
     readAt: Date | string | null
   }[]
   unreadCount: number
+  deliveries?: readonly {
+    id: string
+    orderId: string
+    versionNumber: number
+    versionLabel: string
+    previewUrls: readonly string[]
+    finalFileKeys: readonly string[]
+    designerNotes: string | null
+    isFinalApproved: boolean
+    createdAt: Date | string
+  }[]
+  review?: {
+    id: string
+    orderId: string
+    clientId: string
+    designerId: string
+    rating: number
+    comment: string | null
+    createdAt: Date | string
+  } | null
 }
 
 export interface OrderDetailDeps {
@@ -552,44 +582,60 @@ async function loadDetailSnapshotFromDb(
     return null
   }
 
-  const [participantRows, designerProfRows, offerRows, messageRows] =
-    await Promise.all([
-      db
-        .select({ id: user.id, name: user.name, image: user.image })
-        .from(user)
-        .where(inArray(user.id, [record.clientId, record.designerId])),
-      db
-        .select({
-          id: designerProfiles.id,
-          userId: designerProfiles.userId,
-          lastSeenAt: designerProfiles.lastSeenAt,
-        })
-        .from(designerProfiles)
-        .where(eq(designerProfiles.userId, record.designerId))
-        .limit(1),
-      db
-        .select()
-        .from(offers)
-        .where(eq(offers.orderId, record.orderId))
-        .orderBy(desc(offers.createdAt)),
-      db
-        .select({
-          id: messages.id,
-          senderId: messages.senderId,
-          messageType: messages.messageType,
-          content: messages.content,
-          attachmentKey: messages.attachmentKey,
-          attachmentName: messages.attachmentName,
-          attachmentMime: messages.attachmentMime,
-          attachmentSize: messages.attachmentSize,
-          createdAt: messages.createdAt,
-          readAt: messages.readAt,
-        })
-        .from(messages)
-        .where(eq(messages.orderId, record.orderId))
-        .orderBy(desc(messages.createdAt))
-        .limit(30),
-    ])
+  const [
+    participantRows,
+    designerProfRows,
+    offerRows,
+    messageRows,
+    deliveryRows,
+    reviewRows,
+  ] = await Promise.all([
+    db
+      .select({ id: user.id, name: user.name, image: user.image })
+      .from(user)
+      .where(inArray(user.id, [record.clientId, record.designerId])),
+    db
+      .select({
+        id: designerProfiles.id,
+        userId: designerProfiles.userId,
+        lastSeenAt: designerProfiles.lastSeenAt,
+      })
+      .from(designerProfiles)
+      .where(eq(designerProfiles.userId, record.designerId))
+      .limit(1),
+    db
+      .select()
+      .from(offers)
+      .where(eq(offers.orderId, record.orderId))
+      .orderBy(desc(offers.createdAt)),
+    db
+      .select({
+        id: messages.id,
+        senderId: messages.senderId,
+        messageType: messages.messageType,
+        content: messages.content,
+        attachmentKey: messages.attachmentKey,
+        attachmentName: messages.attachmentName,
+        attachmentMime: messages.attachmentMime,
+        attachmentSize: messages.attachmentSize,
+        createdAt: messages.createdAt,
+        readAt: messages.readAt,
+      })
+      .from(messages)
+      .where(eq(messages.orderId, record.orderId))
+      .orderBy(desc(messages.createdAt))
+      .limit(30),
+    db
+      .select()
+      .from(deliveries)
+      .where(eq(deliveries.orderId, record.orderId))
+      .orderBy(asc(deliveries.versionNumber)),
+    db
+      .select()
+      .from(reviews)
+      .where(eq(reviews.orderId, record.orderId))
+      .limit(1),
+  ])
 
   const participantMap = new Map(participantRows.map((u) => [u.id, u]))
   const clientUserRow = participantMap.get(record.clientId)
@@ -660,6 +706,8 @@ async function loadDetailSnapshotFromDb(
     offers: offerRows,
     messagesPreview: orderedMessages,
     unreadCount: messageRows.length, // caller narrows unread per viewer in getOrderDetailLogic
+    deliveries: deliveryRows,
+    review: reviewRows.at(0) ?? null,
   }
 }
 
@@ -927,6 +975,60 @@ export async function getOrderDetailLogic(
     ? await deps.countUnreadMessages(snapshot.order.id, verified.id)
     : snapshot.unreadCount
 
+  const canDownloadFinalFiles =
+    snapshot.order.designerId === verified.id || effectiveStatus === 'completed'
+
+  const signOrderKeyList = async (
+    keys: readonly string[],
+    enabled: boolean,
+  ): Promise<string[]> => {
+    if (!enabled || !r2Ready || keys.length === 0) {
+      return []
+    }
+    return Promise.all(
+      keys.map(async (key) => {
+        if (!isSafeObjectKey(key)) return ''
+        try {
+          return (await signGet(key)) || ''
+        } catch {
+          return ''
+        }
+      }),
+    )
+  }
+
+  const hydratedDeliveries: OrderDeliveryItem[] = await Promise.all(
+    [...(snapshot.deliveries ?? [])]
+      .sort((a, b) => a.versionNumber - b.versionNumber)
+      .map(async (item) => {
+        const [signedPreviewUrls, signedFinalUrls] = await Promise.all([
+          signOrderKeyList(item.previewUrls, true),
+          signOrderKeyList(item.finalFileKeys, canDownloadFinalFiles),
+        ])
+
+        return orderDeliveryItemSchema.parse({
+          id: item.id,
+          orderId: item.orderId,
+          versionNumber: item.versionNumber,
+          versionLabel: item.versionLabel,
+          previewKeys: [...item.previewUrls],
+          signedPreviewUrls,
+          finalFileKeys: [...item.finalFileKeys],
+          signedFinalUrls,
+          designerNotes: item.designerNotes,
+          isFinalApproved: item.isFinalApproved,
+          createdAt: toIsoRequired(item.createdAt),
+        })
+      }),
+  )
+
+  const hydratedReview: OrderReviewItem | null = snapshot.review
+    ? orderReviewItemSchema.parse({
+        ...snapshot.review,
+        createdAt: toIsoRequired(snapshot.review.createdAt),
+      })
+    : null
+
   return orderDetailDataSchema.parse({
     role: verified.role,
     effectiveStatus,
@@ -982,6 +1084,8 @@ export async function getOrderDetailLogic(
         }
       }),
     ),
+    deliveries: hydratedDeliveries,
+    review: hydratedReview,
   })
 }
 

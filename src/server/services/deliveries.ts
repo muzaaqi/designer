@@ -7,9 +7,11 @@ import {
   messages,
   offers,
   orders,
+  reviews,
   user,
 } from '@/server/db/schema/index.ts'
 import { getServerEnv } from '@/server/env.ts'
+import { requireAuthenticatedUser } from '@/server/services/auth-guard.ts'
 import { isDatabaseConfigured } from '@/server/services/landing.ts'
 import { OrderError } from '@/server/services/orders.ts'
 import { orderChatRoomHub } from '@/server/ws/chat-room-hub.ts'
@@ -17,14 +19,19 @@ import type { ChatRoomHub } from '@/server/ws/chat-room-hub.ts'
 import type { SessionUser } from '@/lib/schema/auth.ts'
 import { chatMessageItemSchema } from '@/lib/schema/chat.ts'
 import {
+  approveOrderDesignInputSchema,
   computeOrderDeadline,
+  orderReviewItemSchema,
   requestOrderRevisionInputSchema,
   resolveNextVersionMeta,
   startOrderWorkInputSchema,
   submitDeliveryVersionInputSchema,
+  submitOrderReviewInputSchema,
   validateOrderScopedDeliveryKey,
 } from '@/lib/schema/deliveries.ts'
 import type {
+  ApproveOrderDesignInput,
+  OrderReviewItem,
   RequestOrderRevisionInput,
   StartOrderWorkInput,
 } from '@/lib/schema/deliveries.ts'
@@ -87,6 +94,16 @@ export interface StoredRevisionMessageRecord {
   createdAt: Date
 }
 
+export interface StoredReviewRecord {
+  id: string
+  orderId: string
+  clientId: string
+  designerId: string
+  rating: number
+  comment: string | null
+  createdAt: Date
+}
+
 export interface DeliveryTx {
   findLockedOrderById: (
     orderId: string,
@@ -112,6 +129,23 @@ export interface DeliveryTx {
     revisionNote: string
     createdAt: Date
   }) => Promise<StoredRevisionMessageRecord>
+  approveOrderDesignInTx: (payload: {
+    orderId: string
+    deliveryId: string
+    designerId: string
+    amount: number
+    notes: string
+    completedAt: Date
+  }) => Promise<void>
+  findReviewByOrderId: (orderId: string) => Promise<StoredReviewRecord | null>
+  insertOrderReview: (payload: {
+    orderId: string
+    clientId: string
+    designerId: string
+    rating: number
+    comment: string | null
+    createdAt: Date
+  }) => Promise<StoredReviewRecord>
 }
 
 export interface DeliveryServiceDeps {
@@ -143,6 +177,14 @@ export interface RequestOrderRevisionResult {
   revisionsUsed: number
   messageId: string
   createdAt: string
+}
+
+export interface ApproveOrderDesignResult {
+  orderId: string
+  status: 'completed'
+  approvedDeliveryId: string
+  releasedAmount: number
+  completedAt: string
 }
 
 function defaultIsDbConfigured(): boolean {
@@ -347,6 +389,85 @@ export async function runDrizzleDeliveryTransaction<T>(
           content: msgRow.content,
           createdAt: msgRow.createdAt,
         }
+      },
+
+      approveOrderDesignInTx: async (payload) => {
+        await drizzleTx
+          .update(deliveries)
+          .set({ isFinalApproved: false })
+          .where(
+            and(
+              eq(deliveries.orderId, payload.orderId),
+              eq(deliveries.isFinalApproved, true),
+            ),
+          )
+
+        await drizzleTx
+          .update(deliveries)
+          .set({ isFinalApproved: true })
+          .where(
+            and(
+              eq(deliveries.id, payload.deliveryId),
+              eq(deliveries.orderId, payload.orderId),
+            ),
+          )
+
+        await drizzleTx
+          .update(orders)
+          .set({
+            status: 'completed',
+            completedAt: payload.completedAt,
+            updatedAt: payload.completedAt,
+          })
+          .where(
+            and(eq(orders.id, payload.orderId), eq(orders.status, 'delivered')),
+          )
+
+        await drizzleTx
+          .insert(ledgerEntries)
+          .values({
+            orderId: payload.orderId,
+            designerId: payload.designerId,
+            entryType: 'escrow_release',
+            amount: payload.amount,
+            notes: payload.notes,
+            createdAt: payload.completedAt,
+          })
+          .onConflictDoNothing({
+            target: [ledgerEntries.orderId, ledgerEntries.entryType],
+          })
+      },
+
+      findReviewByOrderId: async (orderId) => {
+        const rows = await drizzleTx
+          .select()
+          .from(reviews)
+          .where(eq(reviews.orderId, orderId))
+          .limit(1)
+        return rows.at(0) ?? null
+      },
+
+      insertOrderReview: async (payload) => {
+        const rows = await drizzleTx
+          .insert(reviews)
+          .values({
+            orderId: payload.orderId,
+            clientId: payload.clientId,
+            designerId: payload.designerId,
+            rating: payload.rating,
+            comment: payload.comment,
+            createdAt: payload.createdAt,
+          })
+          .returning()
+        const row = rows.at(0)
+        if (!row) {
+          throw new OrderError(
+            'SERVICE_UNAVAILABLE',
+            'Gagal menyimpan ulasan pesanan.',
+            500,
+          )
+        }
+        return row
       },
     }
 
@@ -718,4 +839,270 @@ export async function requestOrderRevisionLogic(
     messageId: committed.savedMsg.id,
     createdAt: committed.savedMsg.createdAt.toISOString(),
   }
+}
+
+/**
+ * Atomically approves a delivered design (`delivered -> completed`), marks the approved
+ * delivery version, and inserts an append-only `escrow_release` ledger entry (`FR-17`–`FR-18`).
+ */
+export async function approveOrderDesignLogic(
+  caller: SessionUser | null,
+  rawInput: ApproveOrderDesignInput,
+  deps?: DeliveryServiceDeps,
+): Promise<ApproveOrderDesignResult> {
+  const actor = assertAuthenticatedCaller(caller)
+  const parsed = approveOrderDesignInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new OrderError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'Parameter persetujuan tidak valid.',
+      400,
+    )
+  }
+
+  assertDbReady(deps)
+  const now = (deps?.now ?? (() => new Date()))()
+  const runTx = deps?.runInTransaction ?? runDrizzleDeliveryTransaction
+
+  return runTx(async (tx) => {
+    const locked = await tx.findLockedOrderById(parsed.data.orderId)
+    if (!locked) {
+      throw new OrderError('NOT_FOUND', 'Pesanan tidak ditemukan.', 404)
+    }
+    if (locked.clientId !== actor.id && locked.designerId !== actor.id) {
+      throw new OrderError(
+        'FORBIDDEN',
+        'Kamu tidak memiliki akses ke pesanan ini.',
+        403,
+      )
+    }
+    if (locked.clientId !== actor.id) {
+      throw new OrderError(
+        'FORBIDDEN',
+        'Hanya klien pesanan yang dapat menyetujui hasil desain.',
+        403,
+      )
+    }
+
+    const effectiveStatus = deriveEffectiveStatus(locked, now)
+    if (
+      effectiveStatus !== 'delivered' ||
+      !canTransitionOrderStatus(effectiveStatus, 'completed')
+    ) {
+      throw new OrderError(
+        'CONFLICT',
+        'Desain hanya dapat disetujui saat pesanan berstatus Terkirim.',
+        409,
+      )
+    }
+
+    if (
+      !locked.activeOffer ||
+      locked.activeOffer.price <= 0 ||
+      !locked.hasPaymentReceivedLedger
+    ) {
+      throw new OrderError(
+        'CONFLICT',
+        'Dana escrow yang valid untuk pesanan ini belum ditemukan.',
+        409,
+      )
+    }
+
+    const orderDeliveries = await tx.listOrderDeliveries(locked.id)
+    if (orderDeliveries.length === 0) {
+      throw new OrderError(
+        'CONFLICT',
+        'Belum ada versi desain yang diunggah oleh desainer.',
+        409,
+      )
+    }
+
+    const targetDelivery = parsed.data.deliveryId
+      ? orderDeliveries.find((d) => d.id === parsed.data.deliveryId)
+      : orderDeliveries[orderDeliveries.length - 1]
+
+    if (!targetDelivery) {
+      throw new OrderError(
+        'NOT_FOUND',
+        'Versi desain yang dipilih tidak ditemukan pada pesanan ini.',
+        404,
+      )
+    }
+
+    const releaseAmount = locked.activeOffer.price
+    const ledgerNotes = `Pelepasan dana escrow untuk pesanan #${locked.id.slice(0, 8)} (${targetDelivery.versionLabel})`
+
+    await tx.approveOrderDesignInTx({
+      orderId: locked.id,
+      deliveryId: targetDelivery.id,
+      designerId: locked.designerId,
+      amount: releaseAmount,
+      notes: ledgerNotes,
+      completedAt: now,
+    })
+
+    return {
+      orderId: locked.id,
+      status: 'completed',
+      approvedDeliveryId: targetDelivery.id,
+      releasedAmount: releaseAmount,
+      completedAt: now.toISOString(),
+    }
+  })
+}
+
+function isDuplicateReviewError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const code = (err as { code?: unknown }).code
+  const message = String((err as { message?: unknown }).message ?? '')
+  return (
+    code === '23505' ||
+    message.includes('reviews_order_uidx') ||
+    message.toLowerCase().includes('duplicate key')
+  )
+}
+
+/**
+ * Persists a single verified Client 1–5 star rating and optional comment for a
+ * `completed` order (`FR-18b`).
+ */
+export async function submitOrderReviewLogic(
+  caller: SessionUser | null,
+  rawInput: z.input<typeof submitOrderReviewInputSchema>,
+  deps?: DeliveryServiceDeps,
+): Promise<OrderReviewItem> {
+  const actor = assertAuthenticatedCaller(caller)
+  const parsed = submitOrderReviewInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new OrderError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'Isian ulasan belum valid.',
+      400,
+    )
+  }
+
+  assertDbReady(deps)
+  const now = (deps?.now ?? (() => new Date()))()
+  const runTx = deps?.runInTransaction ?? runDrizzleDeliveryTransaction
+  const cleanComment = parsed.data.comment?.trim() || null
+
+  return runTx(async (tx) => {
+    const locked = await tx.findLockedOrderById(parsed.data.orderId)
+    if (!locked) {
+      throw new OrderError('NOT_FOUND', 'Pesanan tidak ditemukan.', 404)
+    }
+    if (locked.clientId !== actor.id && locked.designerId !== actor.id) {
+      throw new OrderError(
+        'FORBIDDEN',
+        'Kamu tidak memiliki akses ke pesanan ini.',
+        403,
+      )
+    }
+    if (locked.clientId !== actor.id) {
+      throw new OrderError(
+        'FORBIDDEN',
+        'Hanya klien pesanan yang dapat memberikan ulasan.',
+        403,
+      )
+    }
+
+    const effectiveStatus = deriveEffectiveStatus(locked, now)
+    if (effectiveStatus !== 'completed') {
+      throw new OrderError(
+        'CONFLICT',
+        'Ulasan hanya dapat dikirim setelah pesanan selesai disetujui.',
+        409,
+      )
+    }
+
+    const existing = await tx.findReviewByOrderId(locked.id)
+    if (existing) {
+      throw new OrderError(
+        'CONFLICT',
+        'Ulasan untuk pesanan ini sudah dikirim sebelumnya.',
+        409,
+      )
+    }
+
+    let inserted: StoredReviewRecord
+    try {
+      inserted = await tx.insertOrderReview({
+        orderId: locked.id,
+        clientId: actor.id,
+        designerId: locked.designerId,
+        rating: parsed.data.rating,
+        comment: cleanComment,
+        createdAt: now,
+      })
+    } catch (err) {
+      if (isDuplicateReviewError(err)) {
+        throw new OrderError(
+          'CONFLICT',
+          'Ulasan untuk pesanan ini sudah dikirim sebelumnya.',
+          409,
+        )
+      }
+      throw err
+    }
+
+    return orderReviewItemSchema.parse({
+      id: inserted.id,
+      orderId: inserted.orderId,
+      clientId: inserted.clientId,
+      designerId: inserted.designerId,
+      rating: inserted.rating,
+      comment: inserted.comment,
+      createdAt: inserted.createdAt.toISOString(),
+    })
+  })
+}
+
+export async function startOrderWork(
+  headers: Headers,
+  input: StartOrderWorkInput,
+): Promise<StartOrderWorkResult> {
+  const viewer = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return startOrderWorkLogic(viewer, input)
+}
+
+export async function submitDeliveryVersion(
+  headers: Headers,
+  input: z.input<typeof submitDeliveryVersionInputSchema>,
+): Promise<SubmitDeliveryVersionResult> {
+  const viewer = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return submitDeliveryVersionLogic(viewer, input)
+}
+
+export async function requestOrderRevision(
+  headers: Headers,
+  input: RequestOrderRevisionInput,
+): Promise<RequestOrderRevisionResult> {
+  const viewer = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return requestOrderRevisionLogic(viewer, input)
+}
+
+export async function approveOrderDesign(
+  headers: Headers,
+  input: ApproveOrderDesignInput,
+): Promise<ApproveOrderDesignResult> {
+  const viewer = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return approveOrderDesignLogic(viewer, input)
+}
+
+export async function submitOrderReview(
+  headers: Headers,
+  input: z.input<typeof submitOrderReviewInputSchema>,
+): Promise<OrderReviewItem> {
+  const viewer = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return submitOrderReviewLogic(viewer, input)
 }
