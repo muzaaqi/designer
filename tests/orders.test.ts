@@ -1194,5 +1194,20 @@ describe('Task 4: /orders/$orderId Workspace Components', () => {
   })
 })
 
+describe('Task 5: /orders/$orderId Route Integration', () => {
+  test('declares auth guard, participant loader, pendingComponent, and errorComponent in src/routes/orders.$orderId.tsx', () => {
+    const routeSource = readFileSync(
+      resolve(process.cwd(), 'src/routes/orders.$orderId.tsx'),
+      'utf8',
+    )
+    expect(routeSource).toContain("createFileRoute('/orders/$orderId')")
+    expect(routeSource).toContain('requireAuthBeforeLoad')
+    expect(routeSource).toContain('getOrderDetailFn')
+    expect(routeSource).toContain('pendingComponent: OrderDetailSkeleton')
+    expect(routeSource).toContain('errorComponent: OrderDetailErrorBoundary')
+  })
+})
+
+
 
 

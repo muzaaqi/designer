@@ -76,16 +76,16 @@
 
 ## Fase 6 — Pesanan Terpadu (`/orders`) & Workspace Detail Order (`/orders/$orderId`)
 
-- [ ] Bangun halaman `/orders` (`max-w-4xl`, `FR-21`–`FR-22`):
+- [x] Bangun halaman `/orders` (`max-w-4xl`, `FR-21`–`FR-22`):
   - **Client:** ringkasan jumlah status, filter status order, kartu pesanan (desainer, kategori ruang, status, harga penawaran, penanda pesan belum dibaca) → klik membuka `/orders/$orderId`
   - **Designer:** ringkasan saldo (*In escrow* & *Available*) dari ledger + tab brief masuk, penawaran, proyek berjalan (hitung mundur durasi), dan selesai → klik membuka `/orders/$orderId`
-- [ ] Bangun halaman `/orders/$orderId` (`max-w-4xl`, `FR-10`–`FR-13`):
+- [x] Bangun halaman `/orders/$orderId` (`max-w-4xl`, `FR-10`–`FR-13`):
   - Header status timeline lengkap (13 status di `PRD.md` Section 5) + tombol **Chat** terintegrasi di dalam halaman order
   - **Brief Card** membaca dimensi, foto ruang (presigned GET URL), sketsa, catatan, dan inspirasi
   - **Penawaran Desainer:** form *Kirim Penawaran* (harga final rupiah bulat > 0, estimasi hari, daftar deliverables, batas revisi opsional) + *Tolak* dengan alasan opsional (`declined`)
   - **Keputusan Client:** *Terima & Bayar* (`awaiting_payment`), *Tolak Penawaran* (`rejected`), atau *Batalkan* sebelum bayar (`cancelled`); dukungan kirim penawaran baru (`superseded`) saat masih negosiasi
   - Penegakan aturan masa berlaku (`48 jam` respons desainer, `24 jam` penawaran) serta penguncian harga dan lingkup setelah pembayaran masuk
-- [ ] Tambah unit test state machine transisi order, masa berlaku, dan *superseding offer*
+- [x] Tambah unit test state machine transisi order, masa berlaku, dan *superseding offer*
 
 ---
 
