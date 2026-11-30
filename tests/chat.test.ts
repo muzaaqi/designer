@@ -516,3 +516,315 @@ describe('Task 2: Chat Domain Service, Presence, Read Receipts & Multi-Tab Hub',
     ])
   })
 })
+
+describe('Task 3: Nitro WebSocket Handler, Auth & Lifecycle', () => {
+  const clientUser = {
+    id: 'cli-1',
+    name: 'Sinta Client',
+    email: 'sinta@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+  const designerUser = {
+    id: 'des-1',
+    name: 'Nadia Studio',
+    email: 'nadia@example.com',
+    image: null,
+    role: 'designer' as const,
+  }
+  const outsiderUser = {
+    id: 'usr-other',
+    name: 'Orang Luar',
+    email: 'outsider@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+  const baseNow = new Date('2026-11-30T11:00:00.000Z')
+
+  const makeOrderParticipant = () => ({
+    id: 'ord-1',
+    clientId: 'cli-1',
+    clientName: 'Sinta Client',
+    designerId: 'des-1',
+    designerName: 'Nadia Studio',
+    designerLastSeenAt: new Date('2026-11-30T10:55:00.000Z'),
+    status: 'consultation' as const,
+    paymentExpiresAt: null,
+    activeOfferExpiresAt: null,
+    createdAt: new Date('2026-11-30T08:00:00.000Z'),
+    updatedAt: new Date('2026-11-30T09:00:00.000Z'),
+  })
+
+  test('upgrade hook enforces orderId, same-origin CSWSH guard, Better Auth session, and participant membership', async () => {
+    const { createOrderChatWsHooks } = await import('@/server/ws/order-chat')
+
+    const hooks = createOrderChatWsHooks({
+      getAppBaseUrl: () => 'https://ruangdesain.example.com',
+      isDbConfigured: () => true,
+      getSessionUser: async (headers) => {
+        const cookie = headers.get('cookie') ?? ''
+        if (cookie.includes('session=client')) return clientUser
+        if (cookie.includes('session=designer')) return designerUser
+        if (cookie.includes('session=outsider')) return outsiderUser
+        if (cookie.includes('session=norole')) {
+          return { ...clientUser, role: null }
+        }
+        return null
+      },
+      loadOrderParticipant: async (orderId) =>
+        orderId === 'ord-1' ? makeOrderParticipant() : null,
+      now: () => baseNow,
+    })
+
+    // Missing orderId -> 400
+    await expect(
+      hooks.upgrade(
+        new Request('https://ruangdesain.example.com/api/ws/orders', {
+          headers: { cookie: 'session=client' },
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 400 })
+
+    // Foreign Origin -> 403 CSWSH guard (Review Focus #2)
+    await expect(
+      hooks.upgrade(
+        new Request(
+          'https://ruangdesain.example.com/api/ws/orders?orderId=ord-1',
+          {
+            headers: {
+              origin: 'https://evil.example',
+              cookie: 'session=client',
+            },
+          },
+        ),
+      ),
+    ).rejects.toMatchObject({ status: 403 })
+
+    // Unauthenticated -> 401
+    await expect(
+      hooks.upgrade(
+        new Request(
+          'https://ruangdesain.example.com/api/ws/orders?orderId=ord-1',
+        ),
+      ),
+    ).rejects.toMatchObject({ status: 401 })
+
+    // Missing role -> 403
+    await expect(
+      hooks.upgrade(
+        new Request(
+          'https://ruangdesain.example.com/api/ws/orders?orderId=ord-1',
+          {
+            headers: { cookie: 'session=norole' },
+          },
+        ),
+      ),
+    ).rejects.toMatchObject({ status: 403 })
+
+    // Outsider -> 403
+    await expect(
+      hooks.upgrade(
+        new Request(
+          'https://ruangdesain.example.com/api/ws/orders?orderId=ord-1',
+          {
+            headers: { cookie: 'session=outsider' },
+          },
+        ),
+      ),
+    ).rejects.toMatchObject({ status: 403 })
+
+    // Valid client upgrade returns peer context
+    const upgraded = await hooks.upgrade(
+      new Request(
+        'https://ruangdesain.example.com/api/ws/orders?orderId=ord-1',
+        {
+          headers: {
+            origin: 'https://ruangdesain.example.com',
+            cookie: 'session=client',
+          },
+        },
+      ),
+    )
+    expect(upgraded).toMatchObject({
+      context: {
+        userId: 'cli-1',
+        userRole: 'client',
+        orderId: 'ord-1',
+        counterpartyUserId: 'des-1',
+      },
+    })
+  })
+
+  test('open, message, and close hooks manage subscriptions, oversized frame guard, persistence, read receipts, and multi-tab presence', async () => {
+    const { createOrderChatWsHooks } = await import('@/server/ws/order-chat')
+    const { createChatRoomHub } = await import('@/server/ws/chat-room-hub')
+
+    const hub = createChatRoomHub()
+    let designerLastSeenUpdates = 0
+    const designerSentFrames: string[] = []
+    const clientSentFrames: string[] = []
+
+    const hooks = createOrderChatWsHooks({
+      roomHub: hub,
+      isDbConfigured: () => true,
+      loadOrderParticipant: async () => makeOrderParticipant(),
+      insertMessage: async (row) => ({
+        id: 'msg-ws-1',
+        orderId: row.orderId,
+        senderId: row.senderId,
+        messageType: row.messageType,
+        content: row.content,
+        attachmentKey: row.attachmentKey,
+        attachmentName: row.attachmentName,
+        attachmentMime: row.attachmentMime,
+        attachmentSize: row.attachmentSize,
+        readAt: null,
+        createdAt: baseNow,
+      }),
+      markUnreadMessagesAsRead: async (_orderId, readerId) =>
+        readerId === 'cli-1' ? ['msg-from-designer'] : [],
+      touchDesignerLastSeen: async () => {
+        designerLastSeenUpdates += 1
+      },
+      isR2Configured: () => false,
+      now: () => baseNow,
+    })
+
+    const designerPeer1 = {
+      id: 'peer-des-1',
+      context: {
+        userId: 'des-1',
+        userName: 'Nadia Studio',
+        userEmail: 'nadia@example.com',
+        userRole: 'designer',
+        orderId: 'ord-1',
+        counterpartyUserId: 'cli-1',
+      },
+      topics: new Set<string>(),
+      subscribe(topic: string) {
+        this.topics.add(topic)
+      },
+      send(payload: unknown) {
+        designerSentFrames.push(
+          typeof payload === 'string' ? payload : JSON.stringify(payload),
+        )
+      },
+    }
+
+    const designerPeer2 = {
+      ...designerPeer1,
+      id: 'peer-des-2',
+      topics: new Set<string>(),
+      subscribe(topic: string) {
+        this.topics.add(topic)
+      },
+      send(payload: unknown) {
+        designerSentFrames.push(
+          typeof payload === 'string' ? payload : JSON.stringify(payload),
+        )
+      },
+    }
+
+    const clientPeer = {
+      id: 'peer-cli-1',
+      context: {
+        userId: 'cli-1',
+        userName: 'Sinta Client',
+        userEmail: 'sinta@example.com',
+        userRole: 'client',
+        orderId: 'ord-1',
+        counterpartyUserId: 'des-1',
+      },
+      topics: new Set<string>(),
+      subscribe(topic: string) {
+        this.topics.add(topic)
+      },
+      send(payload: unknown) {
+        clientSentFrames.push(
+          typeof payload === 'string' ? payload : JSON.stringify(payload),
+        )
+      },
+    }
+
+    await hooks.open(designerPeer1)
+    await hooks.open(designerPeer2)
+    await hooks.open(clientPeer)
+
+    expect(designerPeer1.topics.has('order:ord-1')).toBe(true)
+    expect(
+      clientSentFrames.some((f) => f.includes('"type":"connected"')),
+    ).toBe(true)
+    expect(
+      designerSentFrames.some((f) => f.includes('"type":"read_receipt"')),
+    ).toBe(true)
+    expect(designerLastSeenUpdates).toBeGreaterThanOrEqual(1)
+
+    // Oversized frame rejected without crashing socket
+    await hooks.message(clientPeer, {
+      text: () => 'x'.repeat(CHAT_WS_MAX_FRAME_BYTES + 128),
+    })
+    expect(clientSentFrames.some((f) => f.includes('"code":"BAD_REQUEST"'))).toBe(
+      true,
+    )
+
+    // Ping -> Pong
+    await hooks.message(clientPeer, {
+      text: () => JSON.stringify({ type: 'ping' }),
+    })
+    expect(clientSentFrames.some((f) => f.includes('"type":"pong"'))).toBe(true)
+
+    // Send message -> message_ack to sender + message_new to room
+    await hooks.message(clientPeer, {
+      text: () =>
+        JSON.stringify({
+          type: 'send_message',
+          clientMessageId: 'tmp-cli-1',
+          messageType: 'text',
+          content: 'Tolong sesuaikan warna sofa.',
+        }),
+    })
+    expect(
+      clientSentFrames.some(
+        (f) =>
+          f.includes('"type":"message_ack"') &&
+          f.includes('"clientMessageId":"tmp-cli-1"'),
+      ),
+    ).toBe(true)
+    expect(
+      designerSentFrames.some(
+        (f) =>
+          f.includes('"type":"message_new"') &&
+          f.includes('Tolong sesuaikan warna sofa.'),
+      ),
+    ).toBe(true)
+
+    // Multi-tab close: closing Tab 1 of designer must NOT broadcast online:false (Review Focus #3)
+    const beforeTab1CloseCount = clientSentFrames.length
+    await hooks.close(designerPeer1)
+    const afterTab1Frames = clientSentFrames.slice(beforeTab1CloseCount)
+    expect(afterTab1Frames.some((f) => f.includes('"online":false'))).toBe(
+      false,
+    )
+    expect(hub.isUserOnlineInRoom('ord-1', 'des-1')).toBe(true)
+
+    // Closing Tab 2 of designer DOES broadcast online:false and refreshes lastSeenAt
+    const prevDesignerTouchCount = designerLastSeenUpdates
+    await hooks.close(designerPeer2)
+    expect(hub.isUserOnlineInRoom('ord-1', 'des-1')).toBe(false)
+    expect(designerLastSeenUpdates).toBe(prevDesignerTouchCount + 1)
+    expect(
+      clientSentFrames.some(
+        (f) => f.includes('"type":"presence"') && f.includes('"online":false'),
+      ),
+    ).toBe(true)
+
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const viteConfigText = readFileSync(
+      resolve(process.cwd(), 'vite.config.ts'),
+      'utf8',
+    )
+    expect(viteConfigText).toContain('websocket: true')
+    expect(viteConfigText).toContain('/api/ws/orders')
+  })
+})
