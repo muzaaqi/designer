@@ -7,6 +7,7 @@ import {
   messages,
   offers,
   orders,
+  payments,
   user,
 } from '@/server/db/schema/index.ts'
 import { getServerEnv } from '@/server/env.ts'
@@ -26,6 +27,7 @@ import {
   computeDesignerLedgerSummary,
   declineOrderInputSchema,
   getAppliedExpiryAt,
+  getPaymentExpiryAt,
   orderDetailDataSchema,
   orderIdParamSchema,
   orderOfferItemSchema,
@@ -88,6 +90,7 @@ export interface HubSnapshotOrderRow {
   activeOfferStatus: OfferStatus | null
   activeOfferExpiresAt: Date | string | null
   deadlineAt: Date | string | null
+  paymentExpiresAt?: Date | string | null
   createdAt: Date | string
   updatedAt: Date | string
 }
@@ -100,6 +103,7 @@ export interface HubSnapshot {
 export interface ExpiredOrderTarget {
   orderId: string
   offerId: string | null
+  targetStatus?: 'expired' | 'payment_expired'
 }
 
 export interface OrdersHubDeps {
@@ -126,6 +130,7 @@ export interface DetailSnapshot {
     activeOfferId: string | null
     workStartedAt: Date | string | null
     deadlineAt: Date | string | null
+    paymentExpiresAt?: Date | string | null
     completedAt: Date | string | null
     revisionsUsed: number
     createdAt: Date | string
@@ -179,6 +184,7 @@ export interface StoredOrderState {
   activeOfferId: string | null
   workStartedAt: Date | string | null
   deadlineAt: Date | string | null
+  paymentExpiresAt?: Date | string | null
   completedAt: Date | string | null
   revisionsUsed: number
   createdAt: Date | string
@@ -206,6 +212,8 @@ export interface OrderMutationTx {
     offerId: string | null,
     now: Date,
   ) => Promise<void>
+  markPaymentExpired?: (orderId: string, now: Date) => Promise<void>
+  cancelPendingPayments?: (orderId: string, now: Date) => Promise<void>
   supersedePendingOffers: (orderId: string) => Promise<void>
   insertOffer: (data: {
     orderId: string
@@ -223,6 +231,7 @@ export interface OrderMutationTx {
       status: OrderStatus
       activeOfferId?: string | null
       declineReason?: string | null
+      paymentExpiresAt?: Date | null
       updatedAt: Date
     },
   ) => Promise<void>
@@ -318,7 +327,26 @@ async function markOrdersExpiredInDb(
 
   await db.transaction(async (tx) => {
     for (const target of targets) {
-      if (target.offerId) {
+      if (target.targetStatus === 'payment_expired') {
+        await tx
+          .update(orders)
+          .set({ status: 'payment_expired', updatedAt: now })
+          .where(
+            and(
+              eq(orders.id, target.orderId),
+              eq(orders.status, 'awaiting_payment'),
+            ),
+          )
+        await tx
+          .update(payments)
+          .set({ status: 'expired', updatedAt: now })
+          .where(
+            and(
+              eq(payments.orderId, target.orderId),
+              eq(payments.status, 'pending'),
+            ),
+          )
+      } else if (target.offerId) {
         await tx
           .update(orders)
           .set({ status: 'expired', updatedAt: now })
@@ -359,6 +387,7 @@ async function loadHubSnapshotFromDb(viewer: SessionUser): Promise<HubSnapshot> 
       designerId: orders.designerId,
       activeOfferId: orders.activeOfferId,
       deadlineAt: orders.deadlineAt,
+      paymentExpiresAt: orders.paymentExpiresAt,
       createdAt: orders.createdAt,
       updatedAt: orders.updatedAt,
       roomCategory: briefs.roomCategory,
@@ -464,6 +493,7 @@ async function loadHubSnapshotFromDb(viewer: SessionUser): Promise<HubSnapshot> 
       activeOfferStatus: activeOffer?.status ?? null,
       activeOfferExpiresAt: activeOffer?.expiresAt ?? null,
       deadlineAt: row.deadlineAt,
+      paymentExpiresAt: row.paymentExpiresAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }
@@ -489,6 +519,7 @@ async function loadDetailSnapshotFromDb(
       activeOfferId: orders.activeOfferId,
       workStartedAt: orders.workStartedAt,
       deadlineAt: orders.deadlineAt,
+      paymentExpiresAt: orders.paymentExpiresAt,
       completedAt: orders.completedAt,
       revisionsUsed: orders.revisionsUsed,
       orderCreatedAt: orders.createdAt,
@@ -592,6 +623,7 @@ async function loadDetailSnapshotFromDb(
       activeOfferId: record.activeOfferId,
       workStartedAt: record.workStartedAt,
       deadlineAt: record.deadlineAt,
+      paymentExpiresAt: record.paymentExpiresAt,
       completedAt: record.completedAt,
       revisionsUsed: record.revisionsUsed,
       createdAt: record.orderCreatedAt,
@@ -668,6 +700,9 @@ export async function getOrdersHubLogic(
       status: row.status,
       createdAt: row.createdAt,
       activeOfferExpiresAt: row.activeOfferExpiresAt,
+      paymentExpiresAt: row.paymentExpiresAt ?? null,
+      paymentUpdatedAt:
+        row.status === 'awaiting_payment' ? row.updatedAt : null,
       now,
     })
 
@@ -676,6 +711,16 @@ export async function getOrdersHubLogic(
         orderId: row.id,
         offerId:
           row.activeOfferStatus === 'pending' ? row.activeOfferId : null,
+        targetStatus: 'expired',
+      })
+    } else if (
+      effectiveStatus === 'payment_expired' &&
+      row.status !== 'payment_expired'
+    ) {
+      expiredTargets.push({
+        orderId: row.id,
+        offerId: null,
+        targetStatus: 'payment_expired',
       })
     }
 
@@ -693,6 +738,12 @@ export async function getOrdersHubLogic(
       unreadCount: row.unreadCount,
       appliedExpiresAt: getAppliedExpiryAt(row.createdAt).toISOString(),
       offerExpiresAt: toIsoNullable(row.activeOfferExpiresAt),
+      paymentExpiresAt:
+        row.status === 'awaiting_payment' || effectiveStatus === 'payment_expired'
+          ? toIsoNullable(
+              row.paymentExpiresAt ?? getPaymentExpiryAt(row.updatedAt),
+            )
+          : toIsoNullable(row.paymentExpiresAt),
       deadlineAt: toIsoNullable(row.deadlineAt),
       createdAt: toIsoRequired(row.createdAt),
       updatedAt: toIsoRequired(row.updatedAt),
@@ -795,6 +846,11 @@ export async function getOrderDetailLogic(
     status: snapshot.order.status,
     createdAt: snapshot.order.createdAt,
     activeOfferExpiresAt: activeOfferRow?.expiresAt ?? null,
+    paymentExpiresAt: snapshot.order.paymentExpiresAt ?? null,
+    paymentUpdatedAt:
+      snapshot.order.status === 'awaiting_payment'
+        ? snapshot.order.updatedAt
+        : null,
     now,
   })
 
@@ -806,6 +862,22 @@ export async function getOrderDetailLogic(
           orderId: snapshot.order.id,
           offerId:
             activeOfferRow?.status === 'pending' ? activeOfferRow.id : null,
+          targetStatus: 'expired',
+        },
+      ],
+      now,
+    )
+  } else if (
+    effectiveStatus === 'payment_expired' &&
+    snapshot.order.status !== 'payment_expired'
+  ) {
+    const markExpired = deps?.markOrdersExpired ?? markOrdersExpiredInDb
+    await markExpired(
+      [
+        {
+          orderId: snapshot.order.id,
+          offerId: null,
+          targetStatus: 'payment_expired',
         },
       ],
       now,
@@ -854,6 +926,14 @@ export async function getOrderDetailLogic(
       designerLastSeenAt: toIsoNullable(snapshot.order.designerLastSeenAt),
       workStartedAt: toIsoNullable(snapshot.order.workStartedAt),
       deadlineAt: toIsoNullable(snapshot.order.deadlineAt),
+      paymentExpiresAt:
+        snapshot.order.status === 'awaiting_payment' ||
+        effectiveStatus === 'payment_expired'
+          ? toIsoNullable(
+              snapshot.order.paymentExpiresAt ??
+                getPaymentExpiryAt(snapshot.order.updatedAt),
+            )
+          : toIsoNullable(snapshot.order.paymentExpiresAt),
       completedAt: toIsoNullable(snapshot.order.completedAt),
       createdAt: toIsoRequired(snapshot.order.createdAt),
       updatedAt: toIsoRequired(snapshot.order.updatedAt),
@@ -910,6 +990,31 @@ async function runDrizzleOrderTransaction<T>(
             .set({ status: 'expired' })
             .where(and(eq(offers.id, offerId), eq(offers.status, 'pending')))
         }
+      },
+      markPaymentExpired: async (orderId, now) => {
+        await drizzleTx
+          .update(orders)
+          .set({ status: 'payment_expired', updatedAt: now })
+          .where(
+            and(
+              eq(orders.id, orderId),
+              eq(orders.status, 'awaiting_payment'),
+            ),
+          )
+        await drizzleTx
+          .update(payments)
+          .set({ status: 'expired', updatedAt: now })
+          .where(
+            and(eq(payments.orderId, orderId), eq(payments.status, 'pending')),
+          )
+      },
+      cancelPendingPayments: async (orderId, now) => {
+        await drizzleTx
+          .update(payments)
+          .set({ status: 'failed', updatedAt: now })
+          .where(
+            and(eq(payments.orderId, orderId), eq(payments.status, 'pending')),
+          )
       },
       supersedePendingOffers: async (orderId) => {
         await drizzleTx
@@ -1006,6 +1111,9 @@ async function runLockedOrderMutation<T>(params: {
       status: order.status,
       createdAt: order.createdAt,
       activeOfferExpiresAt: activeOffer?.expiresAt ?? null,
+      paymentExpiresAt: order.paymentExpiresAt ?? null,
+      paymentUpdatedAt:
+        order.status === 'awaiting_payment' ? order.updatedAt : null,
       now,
     })
 
@@ -1015,6 +1123,14 @@ async function runLockedOrderMutation<T>(params: {
         activeOffer?.status === 'pending' ? activeOffer.id : null,
         now,
       )
+      return { kind: 'expired' as const }
+    }
+
+    if (
+      effectiveStatus === 'payment_expired' &&
+      order.status !== 'payment_expired'
+    ) {
+      await tx.markPaymentExpired?.(order.id, now)
       return { kind: 'expired' as const }
     }
 
@@ -1192,6 +1308,7 @@ export async function acceptOfferLogic(
       await tx.updateOfferStatus(activeOffer.id, 'accepted')
       await tx.updateOrderState(order.id, {
         status: 'awaiting_payment',
+        paymentExpiresAt: getPaymentExpiryAt(now),
         updatedAt: now,
       })
 
@@ -1280,6 +1397,10 @@ export async function cancelOrderLogic(
 
       if (activeOffer && activeOffer.status === 'pending') {
         await tx.updateOfferStatus(activeOffer.id, 'declined')
+      }
+
+      if (effectiveStatus === 'awaiting_payment') {
+        await tx.cancelPendingPayments?.(order.id, now)
       }
 
       await tx.updateOrderState(order.id, {
