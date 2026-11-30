@@ -828,3 +828,251 @@ describe('Task 3: Nitro WebSocket Handler, Auth & Lifecycle', () => {
     expect(viteConfigText).toContain('/api/ws/orders')
   })
 })
+
+describe('Task 4: Client R2 Chat Upload, Hook Helpers & Chat UI Components', () => {
+  test('uploadChatAttachment compresses chat_image to WebP while uploading chat_file untouched', async () => {
+    const { uploadChatAttachment } = await import('@/lib/media/chat-upload')
+
+    let compressCalls = 0
+    let requestedPurpose = ''
+    let uploadedMime = ''
+    let uploadedBlobSize = 0
+
+    const jpegFile = new File([new Uint8Array(2048)], 'sofa-ref.jpg', {
+      type: 'image/jpeg',
+    })
+    const imgResult = await uploadChatAttachment({
+      orderId: 'ord-1',
+      file: jpegFile,
+      kind: 'image',
+      deps: {
+        compressToWebp: async (f) => {
+          compressCalls += 1
+          const webpBlob = new Blob([new Uint8Array(512)], { type: 'image/webp' })
+          return {
+            file: new File([webpBlob], `${f.name}.webp`, { type: 'image/webp' }),
+            blob: webpBlob,
+            width: 1200,
+            height: 800,
+            mimeType: 'image/webp',
+          }
+        },
+        requestUploadUrl: async (input) => {
+          requestedPurpose = input.purpose
+          return {
+            uploadUrl: 'https://r2.upload.example/put-img',
+            objectKey: `orders/ord-1/chat_image/cli-1/uuid-${input.fileName}`,
+          }
+        },
+        putBlobToR2: async ({ blob, mimeType }) => {
+          uploadedMime = mimeType
+          uploadedBlobSize = blob.size
+        },
+      },
+    })
+
+    expect(compressCalls).toBe(1)
+    expect(requestedPurpose).toBe('chat_image')
+    expect(uploadedMime).toBe('image/webp')
+    expect(uploadedBlobSize).toBe(512)
+    expect(imgResult.attachmentMime).toBe('image/webp')
+
+    // Document / PDF must upload untouched without calling WebP compressor (Review Focus #5)
+    compressCalls = 0
+    const pdfBytes = new Uint8Array(4096)
+    const pdfFile = new File([pdfBytes], 'layout-final.pdf', {
+      type: 'application/pdf',
+    })
+    const fileResult = await uploadChatAttachment({
+      orderId: 'ord-1',
+      file: pdfFile,
+      kind: 'file',
+      deps: {
+        compressToWebp: async () => {
+          compressCalls += 1
+          throw new Error('Documents must never be compressed')
+        },
+        requestUploadUrl: async (input) => {
+          requestedPurpose = input.purpose
+          return {
+            uploadUrl: 'https://r2.upload.example/put-doc',
+            objectKey: `orders/ord-1/chat_file/cli-1/uuid-${input.fileName}`,
+          }
+        },
+        putBlobToR2: async ({ blob, mimeType }) => {
+          uploadedMime = mimeType
+          uploadedBlobSize = blob.size
+        },
+      },
+    })
+
+    expect(compressCalls).toBe(0)
+    expect(requestedPurpose).toBe('chat_file')
+    expect(uploadedMime).toBe('application/pdf')
+    expect(uploadedBlobSize).toBe(4096)
+    expect(fileResult.attachmentName).toBe('layout-final.pdf')
+
+    // Disallowed executable MIME rejects cleanly
+    const badFile = new File([new Uint8Array(128)], 'virus.exe', {
+      type: 'application/x-msdownload',
+    })
+    await expect(
+      uploadChatAttachment({
+        orderId: 'ord-1',
+        file: badFile,
+        kind: 'file',
+      }),
+    ).rejects.toThrow()
+  })
+
+  test('buildOrderChatWsUrl computes wss/ws URLs cleanly and renders ChatMessageItemBubble + ChatComposer', async () => {
+    const { createElement } = await import('react')
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { buildOrderChatWsUrl } = await import(
+      '@/components/chat/use-order-chat'
+    )
+    const { ChatMessageItemBubble } = await import(
+      '@/components/chat/chat-message-item'
+    )
+    const { ChatComposer } = await import('@/components/chat/chat-composer')
+
+    expect(
+      buildOrderChatWsUrl('ord/1 2', {
+        protocol: 'https:',
+        host: 'ruangdesain.app',
+      }),
+    ).toBe('wss://ruangdesain.app/api/ws/orders?orderId=ord%2F1%202')
+    expect(
+      buildOrderChatWsUrl('ord-1', {
+        protocol: 'http:',
+        host: 'localhost:3000',
+      }),
+    ).toBe('ws://localhost:3000/api/ws/orders?orderId=ord-1')
+
+    const textOwnHtml = renderToStaticMarkup(
+      createElement(ChatMessageItemBubble, {
+        orderId: 'ord-1',
+        isOwn: true,
+        message: {
+          id: 'm1',
+          orderId: 'ord-1',
+          senderId: 'cli-1',
+          senderName: 'Sinta',
+          messageType: 'text',
+          content: 'Mohon ukur ulang area foyer.',
+          attachmentKey: null,
+          attachmentName: null,
+          attachmentMime: null,
+          attachmentSize: null,
+          signedAttachmentUrl: null,
+          readAt: '2026-11-30T11:10:00.000Z',
+          createdAt: '2026-11-30T11:05:00.000Z',
+          deliveryStatus: 'sent',
+        },
+      }),
+    )
+    expect(textOwnHtml).toContain('Mohon ukur ulang area foyer.')
+    expect(textOwnHtml).toContain('Dibaca')
+
+    const imgNoR2Html = renderToStaticMarkup(
+      createElement(ChatMessageItemBubble, {
+        orderId: 'ord-1',
+        isOwn: false,
+        message: {
+          id: 'm2',
+          orderId: 'ord-1',
+          senderId: 'des-1',
+          senderName: 'Nadia Studio',
+          messageType: 'image',
+          content: 'Lampiran gambar: mood.webp',
+          attachmentKey: 'orders/ord-1/chat_image/des-1/uuid-mood.webp',
+          attachmentName: 'mood.webp',
+          attachmentMime: 'image/webp',
+          attachmentSize: 64_000,
+          signedAttachmentUrl: null,
+          readAt: null,
+          createdAt: '2026-11-30T11:06:00.000Z',
+          deliveryStatus: 'sent',
+        },
+      }),
+    )
+    expect(imgNoR2Html).toContain('mood.webp')
+    expect(imgNoR2Html).toContain('Buka Gambar')
+
+    const fileHtml = renderToStaticMarkup(
+      createElement(ChatMessageItemBubble, {
+        orderId: 'ord-1',
+        isOwn: false,
+        message: {
+          id: 'm3',
+          orderId: 'ord-1',
+          senderId: 'des-1',
+          senderName: 'Nadia Studio',
+          messageType: 'file',
+          content: 'Denah PDF terbaru',
+          attachmentKey: 'orders/ord-1/chat_file/des-1/uuid-denah.pdf',
+          attachmentName: 'denah.pdf',
+          attachmentMime: 'application/pdf',
+          attachmentSize: 204_800,
+          signedAttachmentUrl: null,
+          readAt: null,
+          createdAt: '2026-11-30T11:07:00.000Z',
+          deliveryStatus: 'sent',
+        },
+      }),
+    )
+    expect(fileHtml).toContain('denah.pdf')
+    expect(fileHtml).toContain('200 KB')
+    expect(fileHtml).toContain('Unduh File')
+
+    const revisionHtml = renderToStaticMarkup(
+      createElement(ChatMessageItemBubble, {
+        orderId: 'ord-1',
+        isOwn: false,
+        message: {
+          id: 'm4',
+          orderId: 'ord-1',
+          senderId: 'cli-1',
+          senderName: 'Sinta',
+          messageType: 'revision_note',
+          content: 'Ganti finishing meja menjadi oak natural.',
+          attachmentKey: null,
+          attachmentName: null,
+          attachmentMime: null,
+          attachmentSize: null,
+          signedAttachmentUrl: null,
+          readAt: null,
+          createdAt: '2026-11-30T11:08:00.000Z',
+          deliveryStatus: 'sent',
+        },
+      }),
+    )
+    expect(revisionHtml).toContain('Catatan Revisi')
+    expect(revisionHtml).toContain('oak natural')
+
+    const activeComposerHtml = renderToStaticMarkup(
+      createElement(ChatComposer, {
+        orderId: 'ord-1',
+        isLocked: false,
+        isSending: false,
+        onSend: async () => true,
+      }),
+    )
+    expect(activeComposerHtml).toContain('Tulis pesan untuk pesanan ini')
+    expect(activeComposerHtml).toContain('Gambar')
+    expect(activeComposerHtml).toContain('File')
+    expect(activeComposerHtml).toContain('Kirim')
+
+    const lockedComposerHtml = renderToStaticMarkup(
+      createElement(ChatComposer, {
+        orderId: 'ord-1',
+        isLocked: true,
+        lockReason: 'Percakapan ditutup karena pesanan telah selesai.',
+        isSending: false,
+        onSend: async () => false,
+      }),
+    )
+    expect(lockedComposerHtml).toContain('Percakapan ditutup')
+    expect(lockedComposerHtml).not.toContain('<textarea')
+  })
+})
