@@ -28,43 +28,47 @@ export const EXPLORE_PRICE_RANGES: readonly ExplorePriceRangeOption[] = [
 export const EXPLORE_RATING_OPTIONS = [4.5, 4, 3] as const
 
 function sanitizeOptionalText(value: unknown, maxLen: number): string | undefined {
-  if (typeof value !== 'string') {
+  let text: string
+  if (typeof value === 'string') {
+    text = value
+  } else if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return undefined
+    text = String(value)
+  } else if (typeof value === 'boolean') {
+    text = String(value)
+  } else {
     return undefined
   }
-  const trimmed = value.trim()
+  const trimmed = text.trim()
   if (!trimmed) {
     return undefined
   }
   return trimmed.slice(0, maxLen)
 }
 
-function coerceOptionalNonNegInt(value: unknown): number | undefined {
-  if (
-    value === undefined ||
-    value === null ||
-    value === '' ||
-    typeof value === 'boolean'
-  ) {
+function parseOptionalQueryNumber(value: unknown): number | undefined {
+  if (value === undefined || value === null || typeof value === 'boolean') {
     return undefined
   }
-  const num = typeof value === 'number' ? value : Number(String(value).trim())
-  if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0) {
+  const normalized = typeof value === 'string' ? value.trim() : value
+  if (normalized === '') {
+    return undefined
+  }
+  const num = typeof normalized === 'number' ? normalized : Number(normalized)
+  return Number.isFinite(num) ? num : undefined
+}
+
+function coerceOptionalNonNegInt(value: unknown): number | undefined {
+  const num = parseOptionalQueryNumber(value)
+  if (num === undefined || !Number.isInteger(num) || num < 0) {
     return undefined
   }
   return num
 }
 
 function coerceOptionalMinRating(value: unknown): number | undefined {
-  if (
-    value === undefined ||
-    value === null ||
-    value === '' ||
-    typeof value === 'boolean'
-  ) {
-    return undefined
-  }
-  const num = typeof value === 'number' ? value : Number(String(value).trim())
-  if (!Number.isFinite(num) || num < 1 || num > 5) {
+  const num = parseOptionalQueryNumber(value)
+  if (num === undefined || num < 1 || num > 5) {
     return undefined
   }
   return num
@@ -79,7 +83,7 @@ function coerceOptionalOnlineOnly(value: unknown): boolean | undefined {
 
 const optionalQueryString = (maxLen: number) =>
   z
-    .string()
+    .union([z.string(), z.number(), z.boolean()])
     .transform((value) => sanitizeOptionalText(value, maxLen))
     .optional()
     .catch(undefined)

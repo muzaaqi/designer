@@ -784,5 +784,38 @@ describe('Task 4: /explore Route & Landing Navigation Integration', () => {
   })
 })
 
+describe('Final Review Fixes (Important Findings)', () => {
+  test('orders designer profiles with lastSeenAt DESC NULLS LAST so null presence never outranks online designers', () => {
+    const exploreServiceSource = readFileSync(
+      resolve(process.cwd(), 'src/server/services/explore.ts'),
+      'utf8',
+    )
+    expect(exploreServiceSource).toContain('DESC NULLS LAST')
+  })
+
+  test('does not coerce whitespace price or rating query params to zero', () => {
+    const parsed = exploreSearchSchema.parse({
+      minPrice: '   ',
+      maxPrice: '\t ',
+      minRating: '   ',
+    })
+    expect(parsed.minPrice).toBeUndefined()
+    expect(parsed.maxPrice).toBeUndefined()
+    expect(parsed.minRating).toBeUndefined()
+  })
+
+  test('preserves numeric and boolean-like URL search strings parsed by TanStack Router defaultParseSearch', () => {
+    const parsed = exploreSearchSchema.parse({
+      q: 2025,
+      style: true,
+      city: 123,
+    })
+    expect(parsed.q).toBe('2025')
+    expect(parsed.style).toBe('true')
+    expect(parsed.city).toBe('123')
+  })
+})
+
+
 
 

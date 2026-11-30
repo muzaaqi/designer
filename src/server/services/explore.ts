@@ -138,7 +138,10 @@ async function loadExploreSnapshotFromDb(
     .from(designerProfiles)
     .innerJoin(user, eq(designerProfiles.userId, user.id))
     .where(eq(user.role, 'designer'))
-    .orderBy(desc(designerProfiles.lastSeenAt), desc(designerProfiles.updatedAt))
+    .orderBy(
+      sql`${designerProfiles.lastSeenAt} DESC NULLS LAST`,
+      desc(designerProfiles.updatedAt),
+    )
 
   if (designerRows.length === 0) {
     return {
