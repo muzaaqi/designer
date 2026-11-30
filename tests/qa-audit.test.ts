@@ -39,6 +39,7 @@ import {
   getServerEnv,
   validateProductionRuntimeConfig,
 } from '@/server/env'
+import { isDevEmailPasswordEnabled } from '@/server/auth'
 import type { ServerEnv } from '@/server/env'
 import { completeOnboardingLogic } from '@/server/services/auth-guard'
 import type { StoredUserRecord } from '@/server/services/auth-guard'
@@ -2640,5 +2641,34 @@ describe('Final Review Fixes (Important & Minor Contrast + Upload Parity)', () =
     )
     expect(nativeButtonHtml).toContain('<button ')
     expect(nativeButtonHtml).toContain('type="button"')
+  })
+
+  it('enables dev email/password auth strictly on local development and gates DevTestAuthDialog behind import.meta.env.DEV', () => {
+    expect(
+      isDevEmailPasswordEnabled(
+        { BETTER_AUTH_URL: 'http://localhost:3000' },
+        'development',
+      ),
+    ).toBe(true)
+    expect(
+      isDevEmailPasswordEnabled(
+        { BETTER_AUTH_URL: 'http://localhost:3000' },
+        'production',
+      ),
+    ).toBe(false)
+    expect(
+      isDevEmailPasswordEnabled(
+        { BETTER_AUTH_URL: 'https://ruangdesain.id' },
+        'development',
+      ),
+    ).toBe(false)
+
+    const navbarSource = readFileSync(
+      resolve(process.cwd(), 'src/components/landing/landing-navbar.tsx'),
+      'utf8',
+    )
+    expect(navbarSource).toMatch(
+      /import\.meta\.env\.DEV[\s\S]*?<DevTestAuthDialog/,
+    )
   })
 })

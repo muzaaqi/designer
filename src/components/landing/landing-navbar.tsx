@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertCircleIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react'
+import { AlertCircleIcon, KeyRoundIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react'
 import { authClient } from '#/lib/auth-client'
 import BetterAuthHeader from '@/integrations/better-auth/header-user'
 import { useTheme } from '@/components/theme-provider'
@@ -11,6 +11,16 @@ import {
   AlertTitle,
 } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   NavigationMenu,
   NavigationMenuItem,
@@ -64,6 +74,170 @@ export function AuthErrorBanner({
         </Button>
       </AlertAction>
     </Alert>
+  )
+}
+
+const DEV_TEST_PRESETS = {
+  designer: {
+    name: 'Studio Uji Lokal',
+    email: 'dev-designer@ruangdesain.local',
+    password: 'DevPassword123!',
+    redirectTo: '/onboarding?intent=designer',
+  },
+  client: {
+    name: 'Klien Uji Lokal',
+    email: 'dev-client@ruangdesain.local',
+    password: 'DevPassword123!',
+    redirectTo: '/onboarding',
+  },
+} as const
+
+function DevTestAuthDialog({ disabled }: { disabled: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('Pengguna Uji Lokal')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('DevPassword123!')
+  const [submitting, setSubmitting] = useState(false)
+  const [devError, setDevError] = useState<string | null>(null)
+
+  const submitDevAuth = async (params: {
+    name: string
+    email: string
+    password: string
+    redirectTo: string
+  }) => {
+    setDevError(null)
+    setSubmitting(true)
+    try {
+      const signInRes = await authClient.signIn.email({
+        email: params.email.trim(),
+        password: params.password,
+      })
+
+      if (signInRes.error) {
+        const signUpRes = await authClient.signUp.email({
+          name: params.name.trim() || 'Pengguna Uji Lokal',
+          email: params.email.trim(),
+          password: params.password,
+        })
+        if (signUpRes.error) {
+          setDevError(
+            signUpRes.error.message ||
+              'Gagal masuk atau mendaftarkan akun uji lokal.',
+          )
+          return
+        }
+      }
+
+      setOpen(false)
+      window.location.assign(params.redirectTo)
+    } catch {
+      setDevError('Koneksi ke layanan autentikasi lokal gagal.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline-dark"
+            size="sm"
+            disabled={disabled || submitting}
+          />
+        }
+      >
+        <KeyRoundIcon data-icon="inline-start" />
+        Dev Login
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Login Uji Lokal (Dev Only)</DialogTitle>
+          <DialogDescription>
+            Hanya aktif pada mode development localhost. Membuat user &amp; sesi
+            Better Auth asli di database Neon.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex flex-col gap-2">
+          <Button
+            type="button"
+            disabled={submitting}
+            onClick={() => {
+              void submitDevAuth(DEV_TEST_PRESETS.designer)
+            }}
+          >
+            Masuk Akun Dev Desainer
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={submitting}
+            onClick={() => {
+              void submitDevAuth(DEV_TEST_PRESETS.client)
+            }}
+          >
+            Masuk Akun Dev Client
+          </Button>
+        </div>
+
+        <form
+          className="flex flex-col gap-3 border-t border-border pt-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submitDevAuth({
+              name,
+              email,
+              password,
+              redirectTo: '/onboarding',
+            })
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="dev-auth-name">Nama</Label>
+            <Input
+              id="dev-auth-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Nama akun uji"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="dev-auth-email">Email</Label>
+            <Input
+              id="dev-auth-email"
+              type="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="tester@ruangdesain.local"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="dev-auth-password">Password</Label>
+            <Input
+              id="dev-auth-password"
+              type="password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </div>
+          {devError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {devError}
+            </p>
+          ) : null}
+          <Button type="submit" variant="secondary" disabled={submitting}>
+            {submitting ? 'Memproses...' : 'Masuk / Daftar Manual'}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -166,6 +340,9 @@ export function LandingNavbar() {
               >
                 Daftar Jadi Desainer
               </Button>
+              {import.meta.env.DEV ? (
+                <DevTestAuthDialog disabled={signingIn} />
+              ) : null}
             </>
           )}
         </div>

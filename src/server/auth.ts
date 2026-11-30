@@ -24,14 +24,34 @@ export function buildSocialProviders(
   }
 }
 
+/**
+ * Enables Better Auth email/password sign-in ONLY on local development origins (`http://localhost*`
+ * with `NODE_ENV=development`) so local E2E testing uses real Better Auth sessions & DB users
+ * without altering production Google OAuth enforcement.
+ */
+export function isDevEmailPasswordEnabled(
+  env: Pick<ServerEnv, 'BETTER_AUTH_URL'>,
+  nodeEnv: string = typeof process !== 'undefined'
+    ? (process.env.NODE_ENV ?? 'development')
+    : 'development',
+): boolean {
+  if (nodeEnv !== 'development') {
+    return false
+  }
+  const normalizedUrl = env.BETTER_AUTH_URL.trim().toLowerCase()
+  return (
+    normalizedUrl.startsWith('http://localhost') ||
+    normalizedUrl.startsWith('http://127.0.0.1')
+  )
+}
+
 let authInstance: ReturnType<typeof createAuthInstance> | null = null
 
 function createAuthInstance() {
   const env = getServerEnv()
-  validateProductionRuntimeConfig(
-    env,
-    typeof process !== 'undefined' ? process.env.NODE_ENV : undefined,
-  )
+  const nodeEnv =
+    typeof process !== 'undefined' ? process.env.NODE_ENV : undefined
+  validateProductionRuntimeConfig(env, nodeEnv)
 
   return betterAuth({
     database: drizzleAdapter(db, {
@@ -45,6 +65,9 @@ function createAuthInstance() {
     }),
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
+    emailAndPassword: {
+      enabled: isDevEmailPasswordEnabled(env, nodeEnv),
+    },
     socialProviders: buildSocialProviders(env),
     user: {
       additionalFields: {
