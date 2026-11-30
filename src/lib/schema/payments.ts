@@ -20,15 +20,15 @@ function toValidDate(value: Date | string | null | undefined): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
-/** Resolves the authoritative 24-hour payment deadline across payment, order, and updatedAt fallback. */
+/** Resolves the authoritative 24-hour payment deadline across order, payment, and updatedAt fallback. */
 export function resolvePaymentDeadline(params: {
   paymentExpiresAt?: Date | string | null
   orderPaymentExpiresAt?: Date | string | null
   orderUpdatedAt: Date | string
 }): Date {
   return (
-    toValidDate(params.paymentExpiresAt) ??
     toValidDate(params.orderPaymentExpiresAt) ??
+    toValidDate(params.paymentExpiresAt) ??
     getPaymentExpiryAt(params.orderUpdatedAt)
   )
 }

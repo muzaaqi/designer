@@ -784,6 +784,7 @@ describe('Task 3: Escrow Payment Service, Idempotent Webhook Processor & Webhook
             }),
             findLockedOfferById: async () => makeSnapshot().offer,
             findPendingPaymentByOrder: async () => null,
+            findOrderIdByInvoiceNumber: async () => 'ord-1',
             findLockedPaymentByInvoice: async () => null,
             markOrderAndPendingPaymentsExpired: async () => {},
             insertPendingPayment: async () => {
@@ -854,6 +855,7 @@ describe('Task 3: Escrow Payment Service, Idempotent Webhook Processor & Webhook
         createdAt: BASE_NOW.toISOString(),
       }),
       findPendingPaymentByOrder: async () => existingPending,
+      findOrderIdByInvoiceNumber: async () => 'ord-1',
       findLockedPaymentByInvoice: async () => null,
       markOrderAndPendingPaymentsExpired: async () => {},
       insertPendingPayment: async (data: {
@@ -995,6 +997,8 @@ describe('Task 3: Escrow Payment Service, Idempotent Webhook Processor & Webhook
       findLockedOrderById: async () => orderState,
       findLockedOfferById: async () => null,
       findPendingPaymentByOrder: async () => null,
+      findOrderIdByInvoiceNumber: async (inv: string) =>
+        inv === paymentState.invoiceNumber ? orderState.id : null,
       findLockedPaymentByInvoice: async (inv: string) =>
         inv === paymentState.invoiceNumber ? paymentState : null,
       markOrderAndPendingPaymentsExpired: async () => {
@@ -1425,5 +1429,420 @@ describe('Task 5: Cross-Workspace Integration & Ledger Verification', () => {
     expect(designerHub.ledger?.inEscrowBalance).toBe(4_500_000)
     expect(designerHub.ledger?.availableBalance).toBe(0)
     expect(designerHub.items[0]?.status).toBe('consultation')
+  })
+})
+
+describe('Final Review Fixes (Important Findings)', () => {
+  test('Fix 1: expires stale non-reusable pending payments before insert, handles ON CONFLICT null safely, and unwraps DrizzleQueryError.cause.code 23505', async () => {
+    const { createOrReuseOrderPaymentLogic, isPgUniqueViolation } =
+      await import('@/server/services/payments')
+
+    expect(isPgUniqueViolation({ code: '23505' })).toBe(true)
+    expect(isPgUniqueViolation({ cause: { code: '23505' } })).toBe(true)
+    expect(isPgUniqueViolation({ cause: { code: '40P01' } })).toBe(false)
+
+    const orderDeadline = new Date(BASE_NOW.getTime() + 60 * 60 * 1000)
+    let expiredOldPendingId: string | null = null
+    let phase = 0
+
+    const stalePending = {
+      id: 'pay-stale',
+      orderId: 'ord-1',
+      offerId: 'off-1',
+      invoiceNumber: 'DSNSTALE01',
+      amount: 4_500_000,
+      dokuPaymentUrl: 'https://sandbox.doku.com/checkout-link-v2/stale',
+      dokuSessionId: 'sess-stale',
+      paymentMethod: null,
+      status: 'pending' as const,
+      expiresAt: new Date(BASE_NOW.getTime() - 10_000), // invoice expired while order still open
+      paidAt: null,
+      rawNotification: null,
+      createdAt: BASE_NOW,
+      updatedAt: BASE_NOW,
+    }
+
+    const raceWinnerPending = {
+      ...stalePending,
+      id: 'pay-winner',
+      invoiceNumber: 'DSNRACEWIN1',
+      dokuPaymentUrl: 'https://sandbox.doku.com/checkout-link-v2/winner',
+      expiresAt: orderDeadline,
+    }
+
+    const result = await createOrReuseOrderPaymentLogic(clientUser, 'ord-1', {
+      isDbConfigured: () => true,
+      getAppBaseUrl: () => 'https://ruangdesain.example.com',
+      runInTransaction: async (fn) => {
+        phase += 1
+        return fn({
+          findOrderIdByInvoiceNumber: async () => 'ord-1',
+          findLockedOrderById: async () => ({
+            id: 'ord-1',
+            clientId: 'cli-1',
+            clientName: 'Sinta Client',
+            clientEmail: 'client@example.com',
+            designerId: 'des-1',
+            designerName: 'Nadia Studio',
+            designerProfileId: 'prof-1',
+            roomCategory: 'living_room',
+            status: 'awaiting_payment',
+            activeOfferId: 'off-1',
+            paymentExpiresAt: orderDeadline,
+            updatedAt: BASE_NOW,
+            createdAt: BASE_NOW,
+          }),
+          findLockedOfferById: async () => ({
+            id: 'off-1',
+            orderId: 'ord-1',
+            designerId: 'des-1',
+            price: 4_500_000,
+            durationDays: 14,
+            deliverables: ['Denah 2D'],
+            maxRevisions: 2,
+            status: 'accepted',
+            expiresAt: orderDeadline.toISOString(),
+            createdAt: BASE_NOW.toISOString(),
+          }),
+          findPendingPaymentByOrder: async () =>
+            phase === 1 ? stalePending : raceWinnerPending,
+          findLockedPaymentByInvoice: async () => null,
+          markOrderAndPendingPaymentsExpired: async () => {},
+          insertPendingPayment: async () => null, // simulates ON CONFLICT DO NOTHING returning empty
+          markPaymentPaid: async () => {},
+          markPaymentExpired: async (id: string) => {
+            expiredOldPendingId = id
+          },
+          updatePaymentNotificationOnly: async () => {},
+          updateOrderToConsultation: async () => {},
+          insertPaymentReceivedLedger: async () => {},
+        } as never)
+      },
+      createCheckoutInvoice: async (params) => ({
+        invoiceNumber: params.invoiceNumber,
+        paymentUrl: 'https://sandbox.doku.com/checkout-link-v2/fresh',
+        sessionId: 'sess-fresh',
+        expiresAt: orderDeadline,
+      }),
+      now: () => BASE_NOW,
+    })
+
+    expect(expiredOldPendingId as unknown as string).toBe('pay-stale')
+    expect(result.reused).toBe(true)
+    expect(result.invoiceNumber).toBe('DSNRACEWIN1')
+  })
+
+  test('Fix 2: orders.paymentExpiresAt overrides rounded-down payment.expiresAt in final 59s window', async () => {
+    const { resolvePaymentDeadline } = await import('@/lib/schema/payments')
+    const { getOrderPaymentSummaryLogic } = await import(
+      '@/server/services/payments'
+    )
+
+    const orderDeadline = new Date(BASE_NOW.getTime() + 24 * 60 * 60 * 1000)
+    const roundedDownInvoiceExpiry = new Date(orderDeadline.getTime() - 59_000)
+
+    expect(
+      resolvePaymentDeadline({
+        orderPaymentExpiresAt: orderDeadline,
+        paymentExpiresAt: roundedDownInvoiceExpiry,
+        orderUpdatedAt: BASE_NOW,
+      }).getTime(),
+    ).toBe(orderDeadline.getTime())
+
+    const finalMinuteNow = new Date(orderDeadline.getTime() - 30_000)
+    const summary = await getOrderPaymentSummaryLogic(
+      clientUser,
+      'ord-1',
+      {},
+      {
+        isDbConfigured: () => true,
+        loadOrderPaymentSnapshot: async () => ({
+          order: {
+            id: 'ord-1',
+            clientId: 'cli-1',
+            clientName: 'Sinta Client',
+            clientEmail: 'client@example.com',
+            designerId: 'des-1',
+            designerName: 'Nadia Studio',
+            designerProfileId: 'prof-1',
+            roomCategory: 'living_room',
+            status: 'awaiting_payment',
+            activeOfferId: 'off-1',
+            paymentExpiresAt: orderDeadline,
+            updatedAt: BASE_NOW,
+            createdAt: BASE_NOW,
+          },
+          offer: {
+            id: 'off-1',
+            orderId: 'ord-1',
+            designerId: 'des-1',
+            price: 4_500_000,
+            durationDays: 14,
+            deliverables: ['Denah 2D'],
+            maxRevisions: 2,
+            status: 'accepted',
+            expiresAt: orderDeadline.toISOString(),
+            createdAt: BASE_NOW.toISOString(),
+          },
+          payment: {
+            id: 'pay-1',
+            orderId: 'ord-1',
+            offerId: 'off-1',
+            invoiceNumber: 'DSNROUND01',
+            amount: 4_500_000,
+            dokuPaymentUrl: 'https://sandbox.doku.com/checkout-link-v2/round',
+            dokuSessionId: 'sess-round',
+            paymentMethod: null,
+            status: 'pending',
+            expiresAt: roundedDownInvoiceExpiry,
+            paidAt: null,
+            rawNotification: null,
+            createdAt: BASE_NOW,
+            updatedAt: BASE_NOW,
+          },
+        }),
+        now: () => finalMinuteNow,
+      },
+    )
+
+    expect(summary?.canPay).toBe(true)
+    expect(summary?.paymentExpiresAt).toBe(orderDeadline.toISOString())
+  })
+
+  test('Fix 3: rejects late SUCCESS webhook past 24h order deadline or on non-pending payment even before lazy expiry ran', async () => {
+    const { processDokuWebhookLogic } = await import('@/server/services/payments')
+
+    const ledgerWrites: number[] = []
+    let orderStatus: 'awaiting_payment' | 'payment_expired' = 'awaiting_payment'
+    let paymentStatus: 'pending' | 'expired' = 'pending'
+
+    const lateNow = new Date(BASE_NOW.getTime() + 25 * 60 * 60 * 1000)
+    const pastDeadline = new Date(BASE_NOW.getTime() + 24 * 60 * 60 * 1000)
+
+    const lateRes = await processDokuWebhookLogic(
+      {},
+      '{"late_24h":true}',
+      {
+        isDbConfigured: () => true,
+        verifyWebhook: (_h, rawBody) => ({
+          invoiceNumber: 'DSNLATE01',
+          hintOrderId: 'ord-1',
+          amount: 4_500_000,
+          status: 'paid',
+          transactionStatus: 'SUCCESS',
+          rawBody,
+        }),
+        runInTransaction: async (fn) =>
+          fn({
+            findOrderIdByInvoiceNumber: async () => 'ord-1',
+            findLockedOrderById: async () => ({
+              id: 'ord-1',
+              clientId: 'cli-1',
+              clientName: 'Sinta Client',
+              clientEmail: 'client@example.com',
+              designerId: 'des-1',
+              designerName: 'Nadia Studio',
+              designerProfileId: 'prof-1',
+              roomCategory: 'living_room',
+              status: orderStatus,
+              activeOfferId: 'off-1',
+              paymentExpiresAt: pastDeadline,
+              updatedAt: BASE_NOW,
+              createdAt: BASE_NOW,
+            }),
+            findLockedOfferById: async () => null,
+            findPendingPaymentByOrder: async () => null,
+            findLockedPaymentByInvoice: async () => ({
+              id: 'pay-late',
+              orderId: 'ord-1',
+              offerId: 'off-1',
+              invoiceNumber: 'DSNLATE01',
+              amount: 4_500_000,
+              dokuPaymentUrl: 'https://sandbox.doku.com/late',
+              dokuSessionId: 'sess-late',
+              paymentMethod: null,
+              status: paymentStatus,
+              expiresAt: pastDeadline,
+              paidAt: null,
+              rawNotification: null,
+              createdAt: BASE_NOW,
+              updatedAt: BASE_NOW,
+            }),
+            markOrderAndPendingPaymentsExpired: async () => {
+              orderStatus = 'payment_expired'
+              paymentStatus = 'expired'
+            },
+            insertPendingPayment: async () => null,
+            markPaymentPaid: async () => {
+              throw new Error('Must not settle past 24h deadline')
+            },
+            markPaymentExpired: async () => {},
+            updatePaymentNotificationOnly: async () => {},
+            updateOrderToConsultation: async () => {
+              throw new Error('Must not transition late order')
+            },
+            insertPaymentReceivedLedger: async (d: { amount: number }) => {
+              ledgerWrites.push(d.amount)
+            },
+          } as never),
+        now: () => lateNow,
+      },
+    )
+
+    expect(lateRes.httpStatus).toBe(200)
+    expect(lateRes.body.status).toBe('rejected_terminal_order')
+    expect(orderStatus as string).toBe('payment_expired')
+    expect(paymentStatus as string).toBe('expired')
+    expect(ledgerWrites).toHaveLength(0)
+
+    // Non-pending payment cannot settle an awaiting_payment order either
+    orderStatus = 'awaiting_payment'
+    paymentStatus = 'expired'
+    const nonPendingRes = await processDokuWebhookLogic(
+      {},
+      '{"stale_pay":true}',
+      {
+        isDbConfigured: () => true,
+        verifyWebhook: (_h, rawBody) => ({
+          invoiceNumber: 'DSNLATE01',
+          hintOrderId: 'ord-1',
+          amount: 4_500_000,
+          status: 'paid',
+          transactionStatus: 'SUCCESS',
+          rawBody,
+        }),
+        runInTransaction: async (fn) =>
+          fn({
+            findOrderIdByInvoiceNumber: async () => 'ord-1',
+            findLockedOrderById: async () => ({
+              id: 'ord-1',
+              clientId: 'cli-1',
+              clientName: 'Sinta Client',
+              clientEmail: 'client@example.com',
+              designerId: 'des-1',
+              designerName: 'Nadia Studio',
+              designerProfileId: 'prof-1',
+              roomCategory: 'living_room',
+              status: orderStatus,
+              activeOfferId: 'off-1',
+              paymentExpiresAt: new Date(lateNow.getTime() + 3_600_000),
+              updatedAt: BASE_NOW,
+              createdAt: BASE_NOW,
+            }),
+            findLockedOfferById: async () => null,
+            findPendingPaymentByOrder: async () => null,
+            findLockedPaymentByInvoice: async () => ({
+              id: 'pay-late',
+              orderId: 'ord-1',
+              offerId: 'off-1',
+              invoiceNumber: 'DSNLATE01',
+              amount: 4_500_000,
+              dokuPaymentUrl: 'https://sandbox.doku.com/late',
+              dokuSessionId: 'sess-late',
+              paymentMethod: null,
+              status: 'expired',
+              expiresAt: pastDeadline,
+              paidAt: null,
+              rawNotification: null,
+              createdAt: BASE_NOW,
+              updatedAt: BASE_NOW,
+            }),
+            markOrderAndPendingPaymentsExpired: async () => {},
+            insertPendingPayment: async () => null,
+            markPaymentPaid: async () => {
+              throw new Error('Must not settle expired payment')
+            },
+            markPaymentExpired: async () => {},
+            updatePaymentNotificationOnly: async () => {},
+            updateOrderToConsultation: async () => {},
+            insertPaymentReceivedLedger: async (d: { amount: number }) => {
+              ledgerWrites.push(d.amount)
+            },
+          } as never),
+        now: () => lateNow,
+      },
+    )
+    expect(nonPendingRes.body.status).toBe('rejected_terminal_order')
+    expect(ledgerWrites).toHaveLength(0)
+  })
+
+  test('Fix 4: locks orders before payments in canonical lock order across webhook and reconcile paths', async () => {
+    const { processDokuWebhookLogic } = await import('@/server/services/payments')
+
+    const lockOrder: string[] = []
+    const futureDeadline = new Date(BASE_NOW.getTime() + 10 * 3_600_000)
+
+    const res = await processDokuWebhookLogic(
+      {},
+      '{"ok":true}',
+      {
+        isDbConfigured: () => true,
+        verifyWebhook: (_h, rawBody) => ({
+          invoiceNumber: 'DSNLOCK01',
+          hintOrderId: 'ord-1',
+          amount: 4_500_000,
+          status: 'paid',
+          transactionStatus: 'SUCCESS',
+          rawBody,
+        }),
+        runInTransaction: async (fn) =>
+          fn({
+            findOrderIdByInvoiceNumber: async () => {
+              lockOrder.push('lookup-invoice')
+              return 'ord-1'
+            },
+            findLockedOrderById: async () => {
+              lockOrder.push('lock-order')
+              return {
+                id: 'ord-1',
+                clientId: 'cli-1',
+                clientName: 'Sinta Client',
+                clientEmail: 'client@example.com',
+                designerId: 'des-1',
+                designerName: 'Nadia Studio',
+                designerProfileId: 'prof-1',
+                roomCategory: 'living_room',
+                status: 'awaiting_payment',
+                activeOfferId: 'off-1',
+                paymentExpiresAt: futureDeadline,
+                updatedAt: BASE_NOW,
+                createdAt: BASE_NOW,
+              }
+            },
+            findLockedOfferById: async () => null,
+            findPendingPaymentByOrder: async () => null,
+            findLockedPaymentByInvoice: async () => {
+              lockOrder.push('lock-payment')
+              return {
+                id: 'pay-lock',
+                orderId: 'ord-1',
+                offerId: 'off-1',
+                invoiceNumber: 'DSNLOCK01',
+                amount: 4_500_000,
+                dokuPaymentUrl: 'https://sandbox.doku.com/lock',
+                dokuSessionId: 'sess-lock',
+                paymentMethod: null,
+                status: 'pending',
+                expiresAt: futureDeadline,
+                paidAt: null,
+                rawNotification: null,
+                createdAt: BASE_NOW,
+                updatedAt: BASE_NOW,
+              }
+            },
+            markOrderAndPendingPaymentsExpired: async () => {},
+            insertPendingPayment: async () => null,
+            markPaymentPaid: async () => {},
+            markPaymentExpired: async () => {},
+            updatePaymentNotificationOnly: async () => {},
+            updateOrderToConsultation: async () => {},
+            insertPaymentReceivedLedger: async () => {},
+          } as never),
+        now: () => BASE_NOW,
+      },
+    )
+
+    expect(res.body.status).toBe('settled')
+    expect(lockOrder).toEqual(['lookup-invoice', 'lock-order', 'lock-payment'])
   })
 })

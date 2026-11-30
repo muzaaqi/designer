@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { db } from '@/server/db/index.ts'
 import {
   briefs,
@@ -109,6 +109,7 @@ export interface PaymentTx {
   findLockedOrderById: (orderId: string) => Promise<LockedPaymentOrderRow | null>
   findLockedOfferById: (offerId: string) => Promise<OrderOfferItem | null>
   findPendingPaymentByOrder: (orderId: string) => Promise<StoredPaymentRecord | null>
+  findOrderIdByInvoiceNumber: (invoiceNumber: string) => Promise<string | null>
   findLockedPaymentByInvoice: (invoiceNumber: string) => Promise<StoredPaymentRecord | null>
   markOrderAndPendingPaymentsExpired: (orderId: string, now: Date) => Promise<void>
   insertPendingPayment: (data: {
@@ -119,7 +120,7 @@ export interface PaymentTx {
     dokuPaymentUrl: string
     dokuSessionId: string | null
     expiresAt: Date
-  }) => Promise<StoredPaymentRecord>
+  }) => Promise<StoredPaymentRecord | null>
   markPaymentPaid: (
     paymentId: string,
     patch: {
@@ -207,12 +208,49 @@ function toIsoNullable(value: Date | string | null | undefined): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
-function isPgUniqueViolation(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false
+/** Returns true when a Postgres or Drizzle-wrapped error represents SQLSTATE 23505 unique_violation. */
+export function isPgUniqueViolation(error: unknown): boolean {
+  let cur: unknown = error
+  for (let depth = 0; depth < 6 && cur && typeof cur === 'object'; depth += 1) {
+    if ((cur as { code?: unknown }).code === '23505') {
+      return true
+    }
+    cur = (cur as { cause?: unknown }).cause
   }
-  const code = (error as { code?: unknown }).code
-  return code === '23505'
+  return false
+}
+
+function isReusablePendingPayment(
+  payment: StoredPaymentRecord | null | undefined,
+  offerId: string,
+  amount: number,
+  now: Date,
+): payment is StoredPaymentRecord & { dokuPaymentUrl: string } {
+  return Boolean(
+    payment &&
+      payment.dokuPaymentUrl &&
+      payment.offerId === offerId &&
+      payment.amount === amount &&
+      (!payment.expiresAt || payment.expiresAt.getTime() > now.getTime()),
+  )
+}
+
+function toOrderPaymentResult(params: {
+  orderId: string
+  invoiceNumber: string
+  paymentUrl: string
+  amount: number
+  expiresAt: Date
+  reused: boolean
+}) {
+  return createOrderPaymentResultSchema.parse({
+    orderId: params.orderId,
+    invoiceNumber: params.invoiceNumber,
+    paymentUrl: params.paymentUrl,
+    amount: params.amount,
+    expiresAt: params.expiresAt.toISOString(),
+    reused: params.reused,
+  })
 }
 
 const POST_PAYMENT_STATUSES: ReadonlySet<OrderStatus> = new Set([
@@ -267,7 +305,27 @@ export async function applyVerifiedPaymentSettlementInTx(params: {
       return 'already_processed'
     }
 
-    if (order.status !== 'awaiting_payment') {
+    const effectiveStatus = resolveEffectiveOrderStatus({
+      status: order.status,
+      createdAt: order.createdAt,
+      activeOfferExpiresAt: null,
+      paymentExpiresAt: order.paymentExpiresAt ?? payment.expiresAt ?? null,
+      paymentUpdatedAt: order.status === 'awaiting_payment' ? order.updatedAt : null,
+      now,
+    })
+
+    if (effectiveStatus === 'payment_expired') {
+      await tx.updatePaymentNotificationOnly(payment.id, {
+        rawNotification: rawBody,
+        updatedAt: now,
+      })
+      if (order.status === 'awaiting_payment') {
+        await tx.markOrderAndPendingPaymentsExpired(order.id, now)
+      }
+      return 'rejected_terminal_order'
+    }
+
+    if (order.status !== 'awaiting_payment' || payment.status !== 'pending') {
       await tx.updatePaymentNotificationOnly(payment.id, {
         rawNotification: rawBody,
         updatedAt: now,
@@ -425,6 +483,14 @@ async function runDrizzlePaymentTransaction<T>(
           .limit(1)
         return rows.at(0) ?? null
       },
+      findOrderIdByInvoiceNumber: async (invoiceNumber) => {
+        const rows = await drizzleTx
+          .select({ orderId: payments.orderId })
+          .from(payments)
+          .where(eq(payments.invoiceNumber, invoiceNumber))
+          .limit(1)
+        return rows.at(0)?.orderId ?? null
+      },
       findLockedPaymentByInvoice: async (invoiceNumber) => {
         const rows = await drizzleTx
           .select()
@@ -461,12 +527,12 @@ async function runDrizzlePaymentTransaction<T>(
             status: 'pending',
             expiresAt: data.expiresAt,
           })
+          .onConflictDoNothing({
+            target: payments.orderId,
+            where: sql`${payments.status} = 'pending'`,
+          })
           .returning()
-        const row = inserted.at(0)
-        if (!row) {
-          throw new Error('Gagal menyimpan tagihan pembayaran.')
-        }
-        return row
+        return inserted.at(0) ?? null
       },
       markPaymentPaid: async (paymentId, patch) => {
         await drizzleTx
@@ -783,15 +849,17 @@ export async function getOrderPaymentSummaryLogic(
         ) {
           const targetInvoice = snapshot.payment.invoiceNumber
           await runInTx(async (tx) => {
+            const orderId = await tx.findOrderIdByInvoiceNumber(targetInvoice)
+            if (!orderId) {
+              return
+            }
+            const lockedOrder = await tx.findLockedOrderById(orderId)
+            if (!lockedOrder) {
+              return
+            }
             const lockedPayment =
               await tx.findLockedPaymentByInvoice(targetInvoice)
             if (!lockedPayment) {
-              return
-            }
-            const lockedOrder = await tx.findLockedOrderById(
-              lockedPayment.orderId,
-            )
-            if (!lockedOrder) {
               return
             }
             await applyVerifiedPaymentSettlementInTx({
@@ -919,24 +987,31 @@ export async function createOrReuseOrderPaymentLogic(
     }
 
     if (
-      existingPending &&
-      existingPending.dokuPaymentUrl &&
-      existingPending.offerId === activeOffer.id &&
-      existingPending.amount === activeOffer.price &&
-      (!existingPending.expiresAt ||
-        existingPending.expiresAt.getTime() > now.getTime())
+      isReusablePendingPayment(
+        existingPending,
+        activeOffer.id,
+        activeOffer.price,
+        now,
+      )
     ) {
       return {
         kind: 'reuse' as const,
-        result: createOrderPaymentResultSchema.parse({
+        result: toOrderPaymentResult({
           orderId: order.id,
           invoiceNumber: existingPending.invoiceNumber,
           paymentUrl: existingPending.dokuPaymentUrl,
           amount: existingPending.amount,
-          expiresAt: (existingPending.expiresAt ?? deadline).toISOString(),
+          expiresAt: existingPending.expiresAt ?? deadline,
           reused: true,
         }),
       }
+    }
+
+    if (existingPending) {
+      await tx.markPaymentExpired(existingPending.id, {
+        rawNotification: existingPending.rawNotification ?? '',
+        updatedAt: now,
+      })
     }
 
     return {
@@ -1028,18 +1103,50 @@ export async function createOrReuseOrderPaymentLogic(
 
     const raceWinner = await tx.findPendingPaymentByOrder(lockedOrder.id)
     if (
-      raceWinner &&
-      raceWinner.dokuPaymentUrl &&
-      (!raceWinner.expiresAt || raceWinner.expiresAt.getTime() > now.getTime())
+      isReusablePendingPayment(
+        raceWinner,
+        preflight.offer.id,
+        preflight.offer.price,
+        now,
+      )
     ) {
-      return createOrderPaymentResultSchema.parse({
+      return toOrderPaymentResult({
         orderId: lockedOrder.id,
         invoiceNumber: raceWinner.invoiceNumber,
         paymentUrl: raceWinner.dokuPaymentUrl,
         amount: raceWinner.amount,
-        expiresAt: (raceWinner.expiresAt ?? preflight.deadline).toISOString(),
+        expiresAt: raceWinner.expiresAt ?? preflight.deadline,
         reused: true,
       })
+    }
+
+    if (raceWinner) {
+      await tx.markPaymentExpired(raceWinner.id, {
+        rawNotification: raceWinner.rawNotification ?? '',
+        updatedAt: now,
+      })
+    }
+
+    const resolveConflictFallback = async () => {
+      const concurrent = await tx.findPendingPaymentByOrder(lockedOrder.id)
+      if (
+        isReusablePendingPayment(
+          concurrent,
+          preflight.offer.id,
+          preflight.offer.price,
+          now,
+        )
+      ) {
+        return toOrderPaymentResult({
+          orderId: lockedOrder.id,
+          invoiceNumber: concurrent.invoiceNumber,
+          paymentUrl: concurrent.dokuPaymentUrl,
+          amount: concurrent.amount,
+          expiresAt: concurrent.expiresAt ?? effectiveExpiresAt,
+          reused: true,
+        })
+      }
+      return null
     }
 
     try {
@@ -1053,28 +1160,31 @@ export async function createOrReuseOrderPaymentLogic(
         expiresAt: effectiveExpiresAt,
       })
 
-      return createOrderPaymentResultSchema.parse({
+      if (!inserted) {
+        const fallback = await resolveConflictFallback()
+        if (fallback) {
+          return fallback
+        }
+        throw new PaymentError(
+          'CONFLICT',
+          'Tagihan pembayaran aktif sudah ada untuk pesanan ini.',
+          409,
+        )
+      }
+
+      return toOrderPaymentResult({
         orderId: lockedOrder.id,
         invoiceNumber: inserted.invoiceNumber,
         paymentUrl: dokuInvoice.paymentUrl,
         amount: inserted.amount,
-        expiresAt: effectiveExpiresAt.toISOString(),
+        expiresAt: effectiveExpiresAt,
         reused: false,
       })
     } catch (insertError) {
       if (isPgUniqueViolation(insertError)) {
-        const concurrent = await tx.findPendingPaymentByOrder(lockedOrder.id)
-        if (concurrent?.dokuPaymentUrl) {
-          return createOrderPaymentResultSchema.parse({
-            orderId: lockedOrder.id,
-            invoiceNumber: concurrent.invoiceNumber,
-            paymentUrl: concurrent.dokuPaymentUrl,
-            amount: concurrent.amount,
-            expiresAt: (
-              concurrent.expiresAt ?? effectiveExpiresAt
-            ).toISOString(),
-            reused: true,
-          })
+        const fallback = await resolveConflictFallback()
+        if (fallback) {
+          return fallback
         }
       }
       throw insertError
@@ -1133,12 +1243,16 @@ export async function processDokuWebhookLogic(
 
   try {
     const result = await runInTx(async (tx) => {
-      const payment = await tx.findLockedPaymentByInvoice(event.invoiceNumber)
-      if (!payment) {
+      const orderId = await tx.findOrderIdByInvoiceNumber(event.invoiceNumber)
+      if (!orderId) {
         return { kind: 'not_found' as const }
       }
-      const order = await tx.findLockedOrderById(payment.orderId)
+      const order = await tx.findLockedOrderById(orderId)
       if (!order) {
+        return { kind: 'not_found' as const }
+      }
+      const payment = await tx.findLockedPaymentByInvoice(event.invoiceNumber)
+      if (!payment) {
         return { kind: 'not_found' as const }
       }
 
