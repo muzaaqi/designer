@@ -1233,3 +1233,233 @@ describe('Task 5: /orders/$orderId Integrated Chat Workspace', () => {
     expect(closedHtml).not.toContain('<textarea')
   })
 })
+
+describe('Final Review Fixes (Critical & Important Findings)', () => {
+  test('Critical 1: orderChatRoomHub shares single globalThis instance across separate server module evaluations', async () => {
+    const hubModuleA = await import('@/server/ws/chat-room-hub')
+    const ssrBundleModuleHref = new URL(
+      '../src/server/ws/chat-room-hub.ts?ssr=1',
+      import.meta.url,
+    ).href
+    const hubModuleB = (await import(ssrBundleModuleHref)) as typeof hubModuleA
+
+    const framesFromOtherModule: string[] = []
+    hubModuleA.orderChatRoomHub.join('ord-shared-1', 'des-1', {
+      id: 'ws-peer-1',
+      sendText: (payload) => {
+        framesFromOtherModule.push(payload)
+      },
+    })
+
+    expect(
+      hubModuleB.orderChatRoomHub.isUserOnlineInRoom('ord-shared-1', 'des-1'),
+    ).toBe(true)
+
+    hubModuleB.orderChatRoomHub.broadcastToOrder('ord-shared-1', {
+      type: 'read_receipt',
+      readerId: 'cli-1',
+      readAt: '2026-11-30T12:00:00.000Z',
+      messageIds: ['msg-1'],
+    })
+    expect(framesFromOtherModule).toHaveLength(1)
+
+    hubModuleA.orderChatRoomHub.leave('ord-shared-1', 'des-1', 'ws-peer-1')
+    expect(
+      hubModuleB.orderChatRoomHub.isUserOnlineInRoom('ord-shared-1', 'des-1'),
+    ).toBe(false)
+  })
+
+  test('Important 1: preserves handed-off blob preview until confirmed R2 URL replaces it and never latches signedAttachmentUrl in useState', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const { executeChatComposerSubmit } = await import(
+      '@/components/chat/chat-composer'
+    )
+    const { cleanupReplacedBlobUrls } = await import(
+      '@/components/chat/use-order-chat'
+    )
+
+    // ChatMessageItemBubble must never latch initial signedAttachmentUrl inside useState
+    const bubbleSource = readFileSync(
+      resolve(process.cwd(), 'src/components/chat/chat-message-item.tsx'),
+      'utf8',
+    )
+    expect(bubbleSource).not.toContain(
+      'useState<string | null>(\n    message.signedAttachmentUrl',
+    )
+
+    const handedOffUrls = new Set<string>()
+    const revokedUrls: string[] = []
+    const sent = await executeChatComposerSubmit({
+      text: 'Cek foto ruang tamu',
+      attachment: {
+        kind: 'image',
+        attachmentKey: 'orders/ord-1/chat_image/cli-1/uuid-sofa.webp',
+        attachmentName: 'sofa.webp',
+        attachmentMime: 'image/webp',
+        attachmentSize: 32_000,
+        localPreviewUrl: 'blob:http://localhost:3000/sofa-preview',
+      },
+      handedOffUrls,
+      revokeUrl: (url) => {
+        revokedUrls.push(url)
+      },
+      onSend: async () => true,
+    })
+
+    expect(sent).toBe(true)
+    expect(handedOffUrls.has('blob:http://localhost:3000/sofa-preview')).toBe(
+      true,
+    )
+    // Must NOT revoke immediately upon WebSocket send so optimistic bubble displays cleanly
+    expect(revokedUrls).toHaveLength(0)
+
+    // Only revokes once reconciled with non-blob R2 signed URL
+    const tracked = new Set(['blob:http://localhost:3000/sofa-preview'])
+    cleanupReplacedBlobUrls(
+      [
+        {
+          id: 'msg-1',
+          clientMessageId: 'tmp-1',
+          orderId: 'ord-1',
+          senderId: 'cli-1',
+          senderName: 'Sinta',
+          messageType: 'image',
+          content: 'Cek foto ruang tamu',
+          attachmentKey: 'orders/ord-1/chat_image/cli-1/uuid-sofa.webp',
+          attachmentName: 'sofa.webp',
+          attachmentMime: 'image/webp',
+          attachmentSize: 32_000,
+          signedAttachmentUrl: 'https://r2.signed.example/uuid-sofa.webp',
+          readAt: null,
+          createdAt: '2026-11-30T12:00:00.000Z',
+          deliveryStatus: 'sent',
+        },
+      ],
+      tracked,
+      (url) => revokedUrls.push(url),
+    )
+    expect(revokedUrls).toEqual(['blob:http://localhost:3000/sofa-preview'])
+    expect(tracked.size).toBe(0)
+  })
+
+  test('Important 2: mergeOrderChatSnapshot preserves local failed and unconfirmed sending messages on reconnect/focus refetch', async () => {
+    const { mergeOrderChatSnapshot } = await import('@/lib/schema/chat')
+
+    const serverMsg = {
+      id: 'msg-srv-1',
+      orderId: 'ord-1',
+      senderId: 'des-1',
+      senderName: 'Nadia Studio',
+      messageType: 'text' as const,
+      content: 'Sudah masuk server',
+      attachmentKey: null,
+      attachmentName: null,
+      attachmentMime: null,
+      attachmentSize: null,
+      signedAttachmentUrl: null,
+      readAt: null,
+      createdAt: '2026-11-30T12:00:00.000Z',
+      deliveryStatus: 'sent' as const,
+    }
+
+    const failedLocal = {
+      ...serverMsg,
+      id: 'tmp-fail-1',
+      clientMessageId: 'tmp-fail-1',
+      senderId: 'cli-1',
+      senderName: 'Sinta Client',
+      content: 'Pesan gagal kirim perlu retry',
+      createdAt: '2026-11-30T12:01:00.000Z',
+      deliveryStatus: 'failed' as const,
+    }
+
+    const sendingLocal = {
+      ...failedLocal,
+      id: 'tmp-send-2',
+      clientMessageId: 'tmp-send-2',
+      content: 'Sedang mengirim saat reconnect',
+      createdAt: '2026-11-30T12:02:00.000Z',
+      deliveryStatus: 'sending' as const,
+    }
+
+    const merged = mergeOrderChatSnapshot(
+      {
+        orderId: 'ord-1',
+        role: 'client',
+        orderStatus: 'consultation',
+        counterpartyOnline: true,
+        designerLastSeenAt: '2026-11-30T12:00:00.000Z',
+        unreadCount: 1,
+        messages: [serverMsg],
+      },
+      {
+        orderId: 'ord-1',
+        role: 'client',
+        orderStatus: 'consultation',
+        counterpartyOnline: false,
+        designerLastSeenAt: null,
+        unreadCount: 1,
+        messages: [serverMsg, failedLocal, sendingLocal],
+      },
+    )
+
+    expect(merged.messages.map((m) => m.id)).toEqual([
+      'msg-srv-1',
+      'tmp-fail-1',
+      'tmp-send-2',
+    ])
+    expect(merged.messages[1]?.deliveryStatus).toBe('failed')
+    expect(merged.messages[2]?.deliveryStatus).toBe('sending')
+  })
+
+  test('Important 3: trySendOverSocket catches closing/closed send errors so HTTP fallback handles delivery', async () => {
+    const { trySendOverSocket } = await import(
+      '@/components/chat/use-order-chat'
+    )
+
+    const throwingOpenSocket = {
+      readyState: 1,
+      send: () => {
+        throw new Error('WebSocket is already in CLOSING or CLOSED state.')
+      },
+    }
+    expect(trySendOverSocket(throwingOpenSocket, '{"type":"send_message"}')).toBe(
+      false,
+    )
+
+    let sentPayload = ''
+    const healthySocket = {
+      readyState: 1,
+      send: (payload: string) => {
+        sentPayload = payload
+      },
+    }
+    expect(trySendOverSocket(healthySocket, '{"type":"ping"}')).toBe(true)
+    expect(sentPayload).toBe('{"type":"ping"}')
+  })
+
+  test('Important 4: openSignedUrlWithFallback falls back cleanly when Safari/mobile blocks post-await window.open', async () => {
+    const { openSignedUrlWithFallback } = await import(
+      '@/components/chat/chat-message-item'
+    )
+
+    let clickedHref = ''
+    let clickedRel = ''
+    let clickedTarget = ''
+
+    const mode = openSignedUrlWithFallback('https://r2.signed.example/doc.pdf', {
+      openWindow: () => null,
+      triggerAnchorClick: (url) => {
+        clickedHref = url
+        clickedRel = 'noopener noreferrer'
+        clickedTarget = '_blank'
+      },
+    })
+
+    expect(mode).toBe('anchor_fallback')
+    expect(clickedHref).toBe('https://r2.signed.example/doc.pdf')
+    expect(clickedRel).toBe('noopener noreferrer')
+    expect(clickedTarget).toBe('_blank')
+  })
+})

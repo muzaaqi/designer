@@ -97,4 +97,15 @@ export function createChatRoomHub(): ChatRoomHub {
   }
 }
 
-export const orderChatRoomHub = createChatRoomHub()
+const GLOBAL_ORDER_CHAT_HUB_KEY = Symbol.for('ruangdesain.orderChatRoomHub')
+
+const globalHubStore = globalThis as typeof globalThis & {
+  [GLOBAL_ORDER_CHAT_HUB_KEY]?: ChatRoomHub
+}
+
+/**
+ * Shared singleton room hub anchored on `globalThis` so Nitro WS route bundles
+ * and TanStack Start SSR server functions share the same peer connections in Node.js.
+ */
+export const orderChatRoomHub: ChatRoomHub =
+  (globalHubStore[GLOBAL_ORDER_CHAT_HUB_KEY] ??= createChatRoomHub())

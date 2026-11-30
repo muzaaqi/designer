@@ -5,6 +5,7 @@ import {
   CHAT_WS_HEARTBEAT_MS,
   CHAT_WS_RECONNECT_BASE_MS,
   CHAT_WS_RECONNECT_MAX_MS,
+  mergeOrderChatSnapshot,
   normalizeChatMessageContent,
   reconcileChatMessageList,
   wsServerEventSchema,
@@ -74,7 +75,71 @@ export function buildOrderChatWsUrl(
   return `${wsProtocol}//${loc.host}/api/ws/orders?orderId=${encodeURIComponent(orderId)}`
 }
 
-function toInitialSnapshot(options: UseOrderChatOptions): OrderChatSnapshot {
+/**
+ * Safely attempts to send a frame over an open WebSocket; returns `false`
+ * when the socket is missing, non-OPEN, or throws on an in-flight close race.
+ */
+export function trySendOverSocket(
+  socket: { readyState: number; send: (data: string) => void } | null | undefined,
+  payload: string,
+): boolean {
+  if (!socket || socket.readyState !== 1) {
+    return false
+  }
+  try {
+    socket.send(payload)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Revokes any tracked `blob:` preview URLs that are no longer referenced in the
+ * reconciled message list (e.g. replaced by a real R2 presigned GET URL).
+ */
+export function cleanupReplacedBlobUrls(
+  messages: readonly ChatMessageItem[],
+  trackedBlobUrls: Set<string>,
+  revokeUrl?: (url: string) => void,
+): void {
+  if (trackedBlobUrls.size === 0) {
+    return
+  }
+  const activeUrls = new Set<string>()
+  for (const msg of messages) {
+    if (msg.signedAttachmentUrl?.startsWith('blob:')) {
+      activeUrls.add(msg.signedAttachmentUrl)
+    }
+  }
+
+  const doRevoke =
+    revokeUrl ??
+    ((url: string) => {
+      if (
+        typeof URL !== 'undefined' &&
+        typeof URL.revokeObjectURL === 'function'
+      ) {
+        URL.revokeObjectURL(url)
+      }
+    })
+
+  for (const url of [...trackedBlobUrls]) {
+    if (!activeUrls.has(url)) {
+      trackedBlobUrls.delete(url)
+      doRevoke(url)
+    }
+  }
+}
+
+function toInitialSnapshot(options: {
+  orderId: string
+  role: UserRole
+  orderStatus: OrderStatus
+  designerLastSeenAt: string | null
+  initialUnreadCount: number
+  initialMessages: readonly OrderMessagePreview[]
+}): OrderChatSnapshot {
   return {
     orderId: options.orderId,
     role: options.role,
@@ -129,8 +194,6 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
     () =>
       toInitialSnapshot({
         orderId,
-        viewerUserId,
-        viewerName,
         role,
         orderStatus,
         designerLastSeenAt,
@@ -144,18 +207,27 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
       orderId,
       orderStatus,
       role,
-      viewerName,
-      viewerUserId,
     ],
   )
+
+  const activeLocalBlobUrlsRef = useRef<Set<string>>(new Set())
 
   const { data: snapshot } = useQuery({
     queryKey: chatQueryKey,
     initialData: initialSnapshot,
-    queryFn: async () =>
-      getOrderChatMessagesFn({
+    queryFn: async () => {
+      const serverSnapshot = await getOrderChatMessagesFn({
         data: { orderId },
-      }),
+      })
+      const existing =
+        queryClient.getQueryData<OrderChatSnapshot>(chatQueryKey)
+      const merged = mergeOrderChatSnapshot(serverSnapshot, existing)
+      cleanupReplacedBlobUrls(
+        merged.messages,
+        activeLocalBlobUrlsRef.current,
+      )
+      return merged
+    },
     staleTime: 15_000,
   })
 
@@ -183,16 +255,28 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
     onUnreadRef.current?.(snapshot.unreadCount)
   }, [snapshot.unreadCount])
 
+  useEffect(() => {
+    const tracked = activeLocalBlobUrlsRef.current
+    return () => {
+      if (
+        typeof URL !== 'undefined' &&
+        typeof URL.revokeObjectURL === 'function'
+      ) {
+        for (const url of tracked) {
+          URL.revokeObjectURL(url)
+        }
+      }
+      tracked.clear()
+    }
+  }, [])
+
   const sendMarkReadPayload = useCallback(
     async (upToMessageId?: string) => {
-      const socket = wsRef.current
-      if (socket && socket.readyState === WebSocket.OPEN) {
-        socket.send(
-          JSON.stringify({
-            type: 'mark_read',
-            upToMessageId,
-          }),
-        )
+      const payload = JSON.stringify({
+        type: 'mark_read',
+        upToMessageId,
+      })
+      if (trySendOverSocket(wsRef.current, payload)) {
         return
       }
 
@@ -266,13 +350,11 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
         }
 
         if (document.visibilityState === 'visible') {
-          socket.send(JSON.stringify({ type: 'mark_read' }))
+          trySendOverSocket(socket, JSON.stringify({ type: 'mark_read' }))
         }
 
         heartbeatTimer = window.setInterval(() => {
-          if (socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({ type: 'ping' }))
-          }
+          trySendOverSocket(socket, JSON.stringify({ type: 'ping' }))
         }, CHAT_WS_HEARTBEAT_MS)
       }
 
@@ -312,13 +394,18 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
         if (event.type === 'message_ack') {
           queryClient.setQueryData<OrderChatSnapshot>(chatQueryKey, (prev) => {
             if (!prev) return prev
+            const reconciled = reconcileChatMessageList(prev.messages, {
+              ...event.message,
+              clientMessageId: event.clientMessageId,
+              deliveryStatus: 'sent',
+            })
+            cleanupReplacedBlobUrls(
+              reconciled,
+              activeLocalBlobUrlsRef.current,
+            )
             return {
               ...prev,
-              messages: reconcileChatMessageList(prev.messages, {
-                ...event.message,
-                clientMessageId: event.clientMessageId,
-                deliveryStatus: 'sent',
-              }),
+              messages: reconciled,
             }
           })
           return
@@ -332,6 +419,10 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
               ...event.message,
               deliveryStatus: 'sent',
             })
+            cleanupReplacedBlobUrls(
+              reconciled,
+              activeLocalBlobUrlsRef.current,
+            )
             const nextUnread = reconciled.filter(
               (m) => m.senderId !== viewerUserId && !m.readAt,
             ).length
@@ -343,14 +434,13 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
           })
 
           if (isIncoming && document.visibilityState === 'visible') {
-            if (socket.readyState === WebSocket.OPEN) {
-              socket.send(
-                JSON.stringify({
-                  type: 'mark_read',
-                  upToMessageId: event.message.id,
-                }),
-              )
-            }
+            trySendOverSocket(
+              socket,
+              JSON.stringify({
+                type: 'mark_read',
+                upToMessageId: event.message.id,
+              }),
+            )
           }
           return
         }
@@ -422,11 +512,8 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
     connect()
 
     const handleVisibilityChange = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        wsRef.current?.readyState === WebSocket.OPEN
-      ) {
-        wsRef.current.send(JSON.stringify({ type: 'mark_read' }))
+      if (document.visibilityState === 'visible') {
+        trySendOverSocket(wsRef.current, JSON.stringify({ type: 'mark_read' }))
       }
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -475,6 +562,10 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
           ? crypto.randomUUID()
           : `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
 
+      if (attachment?.localPreviewUrl?.startsWith('blob:')) {
+        activeLocalBlobUrlsRef.current.add(attachment.localPreviewUrl)
+      }
+
       const optimisticMessage: ChatMessageItem = {
         id: clientMessageId,
         clientMessageId,
@@ -505,24 +596,22 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
         }
       })
 
-      const socket = wsRef.current
-      if (socket && socket.readyState === WebSocket.OPEN) {
-        socket.send(
-          JSON.stringify({
-            type: 'send_message',
-            clientMessageId,
-            messageType,
-            content: normalizedContent,
-            attachmentKey: attachment?.attachmentKey ?? null,
-            attachmentName: attachment?.attachmentName ?? null,
-            attachmentMime: attachment?.attachmentMime ?? null,
-            attachmentSize: attachment?.attachmentSize ?? null,
-          }),
-        )
+      const wsPayload = JSON.stringify({
+        type: 'send_message',
+        clientMessageId,
+        messageType,
+        content: normalizedContent,
+        attachmentKey: attachment?.attachmentKey ?? null,
+        attachmentName: attachment?.attachmentName ?? null,
+        attachmentMime: attachment?.attachmentMime ?? null,
+        attachmentSize: attachment?.attachmentSize ?? null,
+      })
+
+      if (trySendOverSocket(wsRef.current, wsPayload)) {
         return true
       }
 
-      // HTTP server function fallback while WebSocket reconnects
+      // HTTP server function fallback while WebSocket reconnects or close raced
       setIsSending(true)
       try {
         const persisted = await sendOrderChatMessageFn({
@@ -539,13 +628,15 @@ export function useOrderChat(options: UseOrderChatOptions): UseOrderChatResult {
         })
         queryClient.setQueryData<OrderChatSnapshot>(chatQueryKey, (prev) => {
           if (!prev) return prev
+          const reconciled = reconcileChatMessageList(prev.messages, {
+            ...persisted,
+            clientMessageId,
+            deliveryStatus: 'sent',
+          })
+          cleanupReplacedBlobUrls(reconciled, activeLocalBlobUrlsRef.current)
           return {
             ...prev,
-            messages: reconcileChatMessageList(prev.messages, {
-              ...persisted,
-              clientMessageId,
-              deliveryStatus: 'sent',
-            }),
+            messages: reconciled,
           }
         })
         return true

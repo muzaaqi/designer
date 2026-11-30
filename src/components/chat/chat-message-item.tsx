@@ -36,6 +36,49 @@ async function resolveDefaultPrivateUrl(
   return result.url
 }
 
+/**
+ * Opens a signed R2 asset URL in a new tab and falls back cleanly to an anchor click
+ * when Safari / mobile WebViews suppress post-`await` `window.open`.
+ */
+export function openSignedUrlWithFallback(
+  signedUrl: string,
+  deps?: {
+    openWindow?: (
+      url: string,
+      target: string,
+      features: string,
+    ) => unknown
+    triggerAnchorClick?: (url: string) => void
+  },
+): 'window_open' | 'anchor_fallback' {
+  const openFn =
+    deps?.openWindow ??
+    ((url: string, target: string, features: string) =>
+      typeof window !== 'undefined' ? window.open(url, target, features) : null)
+
+  const opened = openFn(signedUrl, '_blank', 'noopener,noreferrer')
+  if (opened) {
+    return 'window_open'
+  }
+
+  if (deps?.triggerAnchorClick) {
+    deps.triggerAnchorClick(signedUrl)
+    return 'anchor_fallback'
+  }
+
+  if (typeof document !== 'undefined') {
+    const anchor = document.createElement('a')
+    anchor.href = signedUrl
+    anchor.target = '_blank'
+    anchor.rel = 'noopener noreferrer'
+    document.body.appendChild(anchor)
+    anchor.click()
+    document.body.removeChild(anchor)
+  }
+
+  return 'anchor_fallback'
+}
+
 function formatMessageTime(isoDate: string): string {
   const parsed = new Date(isoDate)
   if (Number.isNaN(parsed.getTime())) {
@@ -59,9 +102,7 @@ export function ChatMessageItemBubble({
 }: ChatMessageItemBubbleProps) {
   const [isOpeningAsset, setIsOpeningAsset] = useState(false)
   const [assetError, setAssetError] = useState<string | null>(null)
-  const [resolvedPreviewUrl, setResolvedPreviewUrl] = useState<string | null>(
-    message.signedAttachmentUrl ?? null,
-  )
+  const [manualPreviewUrl, setManualPreviewUrl] = useState<string | null>(null)
 
   const handleOpenAttachment = async () => {
     if (!message.attachmentKey) {
@@ -73,11 +114,9 @@ export function ChatMessageItemBubble({
       const resolver = onDownloadAttachment ?? resolveDefaultPrivateUrl
       const signedUrl = await resolver(message.attachmentKey, orderId)
       if (message.messageType === 'image') {
-        setResolvedPreviewUrl(signedUrl)
+        setManualPreviewUrl(signedUrl)
       }
-      if (typeof window !== 'undefined') {
-        window.open(signedUrl, '_blank', 'noopener,noreferrer')
-      }
+      openSignedUrlWithFallback(signedUrl)
     } catch (err) {
       setAssetError(
         err instanceof Error
@@ -120,7 +159,7 @@ export function ChatMessageItemBubble({
     )
   }
 
-  const effectiveImageUrl = resolvedPreviewUrl ?? message.signedAttachmentUrl ?? null
+  const effectiveImageUrl = manualPreviewUrl ?? message.signedAttachmentUrl ?? null
   const isImage = message.messageType === 'image'
   const isFile = message.messageType === 'file'
   const retryKey = message.clientMessageId ?? message.id

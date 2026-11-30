@@ -369,3 +369,41 @@ export function reconcileChatMessageList(
 
   return next
 }
+
+/**
+ * Merges a fresh server snapshot with any unconfirmed local `'sending'` or `'failed'`
+ * optimistic messages so reconnects and focus refetches never delete retryable messages.
+ */
+export function mergeOrderChatSnapshot(
+  serverSnapshot: OrderChatSnapshot,
+  existingSnapshot?: OrderChatSnapshot,
+): OrderChatSnapshot {
+  if (!existingSnapshot || existingSnapshot.messages.length === 0) {
+    return serverSnapshot
+  }
+
+  let mergedMessages = [...serverSnapshot.messages]
+  for (const localMsg of existingSnapshot.messages) {
+    const isPendingOrFailed =
+      localMsg.deliveryStatus === 'failed' ||
+      localMsg.deliveryStatus === 'sending'
+    if (!isPendingOrFailed) {
+      continue
+    }
+
+    const alreadyConfirmed = mergedMessages.some(
+      (srv) =>
+        srv.id === localMsg.id ||
+        (Boolean(localMsg.clientMessageId) &&
+          srv.clientMessageId === localMsg.clientMessageId),
+    )
+    if (!alreadyConfirmed) {
+      mergedMessages = reconcileChatMessageList(mergedMessages, localMsg)
+    }
+  }
+
+  return {
+    ...serverSnapshot,
+    messages: mergedMessages,
+  }
+}

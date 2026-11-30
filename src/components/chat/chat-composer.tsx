@@ -33,6 +33,41 @@ export interface ChatComposerProps {
   }) => Promise<StagedChatAttachment>
 }
 
+export interface ExecuteChatComposerSubmitParams {
+  text: string
+  attachment: StagedChatAttachment | null
+  handedOffUrls: Set<string>
+  revokeUrl: (url: string) => void
+  onSend: (params: {
+    text: string
+    attachment?: StagedChatAttachment | null
+  }) => Promise<boolean>
+}
+
+/**
+ * Submits a message from the composer cleanly and transfers ownership of any
+ * `blob:` preview URL on success so the chat bubble renders immediately without flashing.
+ */
+export async function executeChatComposerSubmit(
+  params: ExecuteChatComposerSubmitParams,
+): Promise<boolean> {
+  let ok = false
+  try {
+    ok = await params.onSend({
+      text: params.text,
+      attachment: params.attachment,
+    })
+  } catch {
+    return false
+  }
+
+  if (ok && params.attachment?.localPreviewUrl?.startsWith('blob:')) {
+    params.handedOffUrls.add(params.attachment.localPreviewUrl)
+  }
+
+  return ok
+}
+
 /** Order chat composer supporting Enter-to-send text, WebP image uploads, and untouched PDF/ZIP R2 files. */
 export function ChatComposer({
   orderId,
@@ -50,22 +85,33 @@ export function ChatComposer({
 
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const handedOffUrlsRef = useRef<Set<string>>(new Set())
+  const latestStagedRef = useRef<StagedChatAttachment | null>(null)
+  latestStagedRef.current = stagedAttachment
 
-  const revokeStagedPreview = (item: StagedChatAttachment | null) => {
+  const revokeUrlSafely = (url: string) => {
     if (
-      item?.localPreviewUrl &&
       typeof URL !== 'undefined' &&
       typeof URL.revokeObjectURL === 'function'
     ) {
-      URL.revokeObjectURL(item.localPreviewUrl)
+      URL.revokeObjectURL(url)
+    }
+  }
+
+  const revokeIfOwnedByComposer = (item: StagedChatAttachment | null) => {
+    if (
+      item?.localPreviewUrl &&
+      !handedOffUrlsRef.current.has(item.localPreviewUrl)
+    ) {
+      revokeUrlSafely(item.localPreviewUrl)
     }
   }
 
   useEffect(() => {
     return () => {
-      revokeStagedPreview(stagedAttachment)
+      revokeIfOwnedByComposer(latestStagedRef.current)
     }
-  }, [stagedAttachment])
+  }, [])
 
   if (isLocked) {
     return (
@@ -97,7 +143,7 @@ export function ChatComposer({
         ((p: { orderId: string; file: File; kind: 'image' | 'file' }) =>
           uploadChatAttachment(p))
       const nextAttachment = await uploader({ orderId, file, kind })
-      revokeStagedPreview(stagedAttachment)
+      revokeIfOwnedByComposer(stagedAttachment)
       setStagedAttachment(nextAttachment)
     } catch (err) {
       setUploadError(
@@ -111,7 +157,7 @@ export function ChatComposer({
   }
 
   const handleClearAttachment = () => {
-    revokeStagedPreview(stagedAttachment)
+    revokeIfOwnedByComposer(stagedAttachment)
     setStagedAttachment(null)
     setUploadError(null)
   }
@@ -127,13 +173,15 @@ export function ChatComposer({
     }
     const outgoingText = text
     const outgoingAttachment = stagedAttachment
-    const ok = await onSend({
+    const ok = await executeChatComposerSubmit({
       text: outgoingText,
       attachment: outgoingAttachment,
+      handedOffUrls: handedOffUrlsRef.current,
+      revokeUrl: revokeUrlSafely,
+      onSend,
     })
     if (ok) {
       setText('')
-      revokeStagedPreview(outgoingAttachment)
       setStagedAttachment(null)
       setUploadError(null)
     }
