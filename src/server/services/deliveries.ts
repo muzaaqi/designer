@@ -68,7 +68,7 @@ export interface LockedOrderForDelivery {
   paymentExpiresAt: Date | null
   completedAt: Date | null
   revisionsUsed: number
-  hasPaymentReceivedLedger: boolean
+  paymentReceivedAmount: number
   createdAt: Date
   updatedAt: Date
 }
@@ -242,7 +242,9 @@ export async function runDrizzleDeliveryTransaction<T>(
                   .limit(1)
               : Promise.resolve([]),
             drizzleTx
-              .select({ count: sql<number>`count(*)::int` })
+              .select({
+                totalAmount: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)::int`,
+              })
               .from(ledgerEntries)
               .where(
                 and(
@@ -281,8 +283,9 @@ export async function runDrizzleDeliveryTransaction<T>(
           paymentExpiresAt: orderRow.paymentExpiresAt,
           completedAt: orderRow.completedAt,
           revisionsUsed: orderRow.revisionsUsed,
-          hasPaymentReceivedLedger:
-            Number(paymentLedgerRows.at(0)?.count ?? 0) > 0,
+          paymentReceivedAmount: Number(
+            paymentLedgerRows.at(0)?.totalAmount ?? 0,
+          ),
           createdAt: orderRow.createdAt,
           updatedAt: orderRow.updatedAt,
         }
@@ -899,7 +902,7 @@ export async function approveOrderDesignLogic(
     if (
       !locked.activeOffer ||
       locked.activeOffer.price <= 0 ||
-      !locked.hasPaymentReceivedLedger
+      locked.paymentReceivedAmount !== locked.activeOffer.price
     ) {
       throw new OrderError(
         'CONFLICT',
@@ -952,14 +955,30 @@ export async function approveOrderDesignLogic(
 }
 
 function isDuplicateReviewError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false
-  const code = (err as { code?: unknown }).code
-  const message = String((err as { message?: unknown }).message ?? '')
-  return (
-    code === '23505' ||
-    message.includes('reviews_order_uidx') ||
-    message.toLowerCase().includes('duplicate key')
-  )
+  const visited = new Set<object>()
+  let current: unknown = err
+  while (current && typeof current === 'object' && !visited.has(current)) {
+    visited.add(current)
+    const record = current as {
+      code?: unknown
+      constraint?: unknown
+      message?: unknown
+      cause?: unknown
+    }
+    const code = record.code
+    const constraint = String(record.constraint ?? '')
+    const message = String(record.message ?? '')
+    if (
+      code === '23505' ||
+      constraint === 'reviews_order_uidx' ||
+      message.includes('reviews_order_uidx') ||
+      message.toLowerCase().includes('duplicate key')
+    ) {
+      return true
+    }
+    current = record.cause
+  }
+  return false
 }
 
 /**

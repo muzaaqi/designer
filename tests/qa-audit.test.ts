@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createElement } from 'react'
@@ -23,7 +24,73 @@ import { RoleOnboardingView } from '@/components/onboarding/role-onboarding-view
 import { OrdersHubView } from '@/components/orders/orders-hub-view'
 import { OrderDetailView } from '@/components/orders/order-detail-view'
 import { OrderPaymentView } from '@/components/orders/order-payment-view'
+import { uploadChatAttachment } from '@/lib/media/chat-upload'
+import { uploadDeliveryFinalFile } from '@/lib/media/delivery-upload'
 import type { SessionUser } from '@/lib/schema/auth'
+import { computeDesignerLedgerSummary } from '@/lib/schema/orders'
+import type {
+  DesignerProfileSummary,
+  PortfolioWorkItem,
+} from '@/lib/schema/profile'
+import { completeOnboardingLogic } from '@/server/services/auth-guard'
+import type { StoredUserRecord } from '@/server/services/auth-guard'
+import { submitBriefApplicationLogic } from '@/server/services/brief'
+import {
+  markOrderChatReadLogic,
+  persistOrderChatMessageLogic,
+} from '@/server/services/chat'
+import type { ChatStoredMessageRecord } from '@/server/services/chat'
+import {
+  approveOrderDesignLogic,
+  requestOrderRevisionLogic,
+  startOrderWorkLogic,
+  submitDeliveryVersionLogic,
+  submitOrderReviewLogic,
+} from '@/server/services/deliveries'
+import type {
+  DeliveryServiceDeps,
+  DeliveryTx,
+  LockedOrderForDelivery,
+  StoredDeliveryRecord,
+  StoredReviewRecord,
+} from '@/server/services/deliveries'
+import { verifyDokuWebhook } from '@/server/services/doku'
+import {
+  getExploreDesignersLogic,
+  getExplorePageDataLogic,
+} from '@/server/services/explore'
+import { getPrivateAssetUrlLogic } from '@/server/services/media'
+import {
+  OrderError,
+  acceptOfferLogic,
+  getOrderDetailLogic,
+  getOrdersHubLogic,
+  sendOfferLogic,
+} from '@/server/services/orders'
+import type {
+  DetailSnapshot,
+  HubSnapshot,
+  OrderMutationTx,
+  StoredOfferState,
+  StoredOrderState,
+} from '@/server/services/orders'
+import {
+  createOrReuseOrderPaymentLogic,
+  processDokuWebhookLogic,
+} from '@/server/services/payments'
+import type {
+  PaymentTx,
+  StoredPaymentRecord,
+} from '@/server/services/payments'
+import {
+  createPortfolioItemLogic,
+  getPublicDesignerProfileLogic,
+  toggleFavoriteLogic,
+  updateDesignerProfileLogic,
+} from '@/server/services/profile'
+import { createChatRoomHub } from '@/server/ws/chat-room-hub'
+import type { WsServerEvent } from '@/lib/schema/chat'
+import type { LedgerEntryType, RoomCategory } from '@/lib/schema/domain'
 
 type OklchTuple = readonly [number, number, number]
 
@@ -346,5 +413,1417 @@ describe('Task 1: Light & Dark Mode Contrast Audit & Cross-Route Responsive Geom
     )
     expect(paymentHtml).toContain('max-w-4xl')
     expect(paymentHtml).not.toContain('data-slot="bottom-navigation"')
+  })
+})
+
+function buildDeliveryOrderFixture(
+  overrides?: Partial<LockedOrderForDelivery>,
+): LockedOrderForDelivery {
+  const now = new Date('2026-11-30T10:00:00.000Z')
+  return {
+    id: 'ord-hard-1',
+    clientId: 'cli-1',
+    clientName: 'Sinta Wijaya',
+    designerId: 'des-1',
+    designerName: 'Arunika Studio',
+    status: 'delivered',
+    activeOfferId: 'off-1',
+    activeOffer: {
+      id: 'off-1',
+      orderId: 'ord-hard-1',
+      designerId: 'des-1',
+      price: 5_000_000,
+      durationDays: 5,
+      deliverables: ['Denah 2D', 'Render 3D'],
+      maxRevisions: 2,
+      status: 'accepted',
+      expiresAt: new Date('2026-12-05T10:00:00.000Z'),
+      createdAt: now,
+    },
+    workStartedAt: now,
+    deadlineAt: new Date('2026-12-05T10:00:00.000Z'),
+    paymentExpiresAt: null,
+    completedAt: null,
+    revisionsUsed: 0,
+    paymentReceivedAmount: 5_000_000,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  }
+}
+
+describe('Task 2: Upload Hardening & End-to-End Lifecycle Chain', () => {
+  it('rejects inconsistent escrow sum in approveOrderDesignLogic and maps Drizzle cause 23505 to 409 CONFLICT', async () => {
+    const mismatchedOrder = buildDeliveryOrderFixture({
+      paymentReceivedAmount: 1_000_000,
+    })
+    const sampleDelivery: StoredDeliveryRecord = {
+      id: 'del-1',
+      orderId: mismatchedOrder.id,
+      versionNumber: 1,
+      versionLabel: 'Final',
+      previewUrls: ['orders/ord-hard-1/delivery_preview/des-1/v1.webp'],
+      finalFileKeys: ['orders/ord-hard-1/delivery_final/des-1/final.pdf'],
+      designerNotes: 'Final upload',
+      isFinalApproved: false,
+      createdAt: new Date('2026-11-30T11:00:00.000Z'),
+    }
+
+    const clientUser: SessionUser = {
+      id: 'cli-1',
+      name: 'Sinta Wijaya',
+      email: 'sinta@ruangdesain.id',
+      image: null,
+      role: 'client',
+    }
+
+    const baseTx: DeliveryTx = {
+      findLockedOrderById: async () => ({ ...mismatchedOrder }),
+      listOrderDeliveries: async () => [sampleDelivery],
+      markOrderInProgress: async () => true,
+      insertDeliveryAndMarkDelivered: async () => sampleDelivery,
+      incrementRevisionAndInsertNote: async () => {
+        throw new Error('unexpected')
+      },
+      approveOrderDesignInTx: async () => {},
+      findReviewByOrderId: async () => null,
+      insertOrderReview: async () => {
+        throw new Error('unexpected')
+      },
+    }
+
+    let approveErr: unknown = null
+    try {
+      await approveOrderDesignLogic(
+        clientUser,
+        { orderId: mismatchedOrder.id },
+        {
+          isDbConfigured: () => true,
+          runInTransaction: async (cb) => cb(baseTx),
+          now: () => new Date('2026-11-30T12:00:00.000Z'),
+        },
+      )
+    } catch (err) {
+      approveErr = err
+    }
+    expect(approveErr).toBeInstanceOf(OrderError)
+    expect((approveErr as OrderError).statusCode).toBe(409)
+
+    const completedOrder = buildDeliveryOrderFixture({ status: 'completed' })
+    const wrappedPgError = Object.assign(
+      new Error('Failed query: insert into "reviews"...'),
+      {
+        cause: {
+          code: '23505',
+          constraint: 'reviews_order_uidx',
+        },
+      },
+    )
+
+    let reviewErr: unknown = null
+    try {
+      await submitOrderReviewLogic(
+        clientUser,
+        { orderId: completedOrder.id, rating: 5, comment: 'Sangat puas' },
+        {
+          isDbConfigured: () => true,
+          runInTransaction: async (cb) =>
+            cb({
+              ...baseTx,
+              findLockedOrderById: async () => ({ ...completedOrder }),
+              findReviewByOrderId: async () => null,
+              insertOrderReview: async () => {
+                throw wrappedPgError
+              },
+            }),
+          now: () => new Date('2026-11-30T12:00:00.000Z'),
+        },
+      )
+    } catch (err) {
+      reviewErr = err
+    }
+    expect(reviewErr).toBeInstanceOf(OrderError)
+    expect((reviewErr as OrderError).statusCode).toBe(409)
+  })
+
+  it('normalizes .zip uploads reported as empty or application/octet-stream while rejecting dangerous .exe and .svg', async () => {
+    const requestedMimes: string[] = []
+    const stubSignPut = async (input: {
+      purpose: string
+      orderId: string
+      fileName: string
+      mimeType: string
+      sizeBytes: number
+    }) => {
+      requestedMimes.push(`${input.purpose}:${input.mimeType}`)
+      return {
+        uploadUrl: 'https://r2.example.test/presigned-put',
+        objectKey: `orders/${input.orderId}/${input.purpose}/u-1/${input.fileName}`,
+      }
+    }
+    const stubPutBlob = async () => {}
+
+    const emptyZipFinal = new File([new Uint8Array([80, 75, 3, 4])], 'paket-akhir.zip', {
+      type: '',
+    })
+    const finalResult = await uploadDeliveryFinalFile({
+      orderId: 'ord-1',
+      file: emptyZipFinal,
+      deps: { requestUploadUrl: stubSignPut, putBlobToR2: stubPutBlob },
+    })
+    expect(finalResult.mimeType).toBe('application/zip')
+
+    const octetZipChat = new File([new Uint8Array([80, 75, 3, 4])], 'referensi.ZIP', {
+      type: 'application/octet-stream',
+    })
+    const chatResult = await uploadChatAttachment({
+      orderId: 'ord-1',
+      file: octetZipChat,
+      kind: 'file',
+      deps: { requestUploadUrl: stubSignPut, putBlobToR2: stubPutBlob },
+    })
+    expect(chatResult.attachmentMime).toBe('application/zip')
+    expect(requestedMimes).toEqual([
+      'delivery_final:application/zip',
+      'chat_file:application/zip',
+    ])
+
+    const malwareExe = new File([new Uint8Array([77, 90])], 'malware.exe', {
+      type: 'application/octet-stream',
+    })
+    const vectorSvg = new File(['<svg></svg>'], 'vector.svg', {
+      type: 'image/svg+xml',
+    })
+    const sneakySvg = new File(['<svg></svg>'], 'vector.svg', {
+      type: 'application/octet-stream',
+    })
+
+    await expect(
+      uploadDeliveryFinalFile({
+        orderId: 'ord-1',
+        file: malwareExe,
+        deps: { requestUploadUrl: stubSignPut, putBlobToR2: stubPutBlob },
+      }),
+    ).rejects.toThrow()
+    await expect(
+      uploadChatAttachment({
+        orderId: 'ord-1',
+        file: malwareExe,
+        kind: 'file',
+        deps: { requestUploadUrl: stubSignPut, putBlobToR2: stubPutBlob },
+      }),
+    ).rejects.toThrow()
+    await expect(
+      uploadDeliveryFinalFile({
+        orderId: 'ord-1',
+        file: vectorSvg,
+        deps: { requestUploadUrl: stubSignPut, putBlobToR2: stubPutBlob },
+      }),
+    ).rejects.toThrow()
+    await expect(
+      uploadChatAttachment({
+        orderId: 'ord-1',
+        file: sneakySvg,
+        kind: 'file',
+        deps: { requestUploadUrl: stubSignPut, putBlobToR2: stubPutBlob },
+      }),
+    ).rejects.toThrow()
+  })
+
+  it('executes the complete end-to-end marketplace lifecycle over one shared stateful store', async () => {
+    let seq = 1
+    let currentTime = new Date('2026-11-30T08:00:00.000Z')
+    const advanceClock = (minutes: number) => {
+      currentTime = new Date(currentTime.getTime() + minutes * 60_000)
+      return currentTime
+    }
+    const now = () => currentTime
+
+    const dokuEnv = {
+      DOKU_CLIENT_ID: 'BRN-E2E-1234',
+      DOKU_SECRET_KEY: 'SK-E2E-supersecret-key',
+      DOKU_IS_PRODUCTION: false,
+      DOKU_NOTIFICATION_PATH: '/api/payments/webhook/doku',
+      BETTER_AUTH_URL: 'https://ruangdesain.id',
+    } as const
+
+    const users = new Map<string, StoredUserRecord>([
+      [
+        'des-user-1',
+        {
+          id: 'des-user-1',
+          name: 'Nadia Kusuma',
+          email: 'nadia@arunika.id',
+          image: null,
+          role: null,
+        },
+      ],
+      [
+        'cli-user-1',
+        {
+          id: 'cli-user-1',
+          name: 'Bima Pratama',
+          email: 'bima@klien.id',
+          image: null,
+          role: null,
+        },
+      ],
+    ])
+    const profiles = new Map<string, DesignerProfileSummary>()
+    const portfolio: PortfolioWorkItem[] = []
+    const favorites = new Set<string>()
+    const briefs = new Map<
+      string,
+      {
+        id: string
+        clientId: string
+        designerUserId: string
+        roomCategory: RoomCategory
+        lengthM: number
+        widthM: number
+        ceilingHeightM: number
+        floorAreaM2: number
+        roomPhotoKeys: string[]
+        sketchKey: string | null
+        stylePreference: string
+        budgetMin: number | null
+        budgetMax: number | null
+        constraintsNotes: string | null
+        inspirationUrls: string[]
+        createdAt: Date
+      }
+    >()
+    const orders = new Map<string, StoredOrderState>()
+    const offers = new Map<string, StoredOfferState>()
+    const payments = new Map<string, StoredPaymentRecord>()
+    const ledgerEntries: Array<{
+      id: string
+      orderId: string
+      designerId: string
+      entryType: LedgerEntryType
+      amount: number
+      notes: string
+      createdAt: Date
+    }> = []
+    const messages: ChatStoredMessageRecord[] = []
+    const deliveries: StoredDeliveryRecord[] = []
+    const reviews: StoredReviewRecord[] = []
+
+    const roomHub = createChatRoomHub()
+    const clientWsEvents: WsServerEvent[] = []
+    const designerWsEvents: WsServerEvent[] = []
+
+    const onboardingDeps = {
+      findUserById: async (userId: string) => users.get(userId) ?? null,
+      claimRoleOnce: async (
+        userId: string,
+        role: 'client' | 'designer',
+      ) => {
+        const rec = users.get(userId)
+        if (!rec || rec.role !== null) return null
+        const updated = { ...rec, role }
+        users.set(userId, updated)
+        return updated
+      },
+      ensureDesignerProfile: async (userId: string, ts: Date) => {
+        const rec = users.get(userId)!
+        if (![...profiles.values()].some((p) => p.userId === userId)) {
+          const profId = `prof-${seq++}`
+          profiles.set(profId, {
+            id: profId,
+            userId,
+            name: rec.name,
+            avatarUrl: rec.image,
+            bio: null,
+            city: null,
+            startingPrice: null,
+            styles: [],
+            roomTypes: [],
+            lastSeenAt: ts.toISOString(),
+          })
+        }
+      },
+      now,
+    }
+
+    // 1. Onboarding Designer & Client
+    const designerOnboarding = await completeOnboardingLogic(
+      { userId: 'des-user-1', role: 'designer' },
+      onboardingDeps,
+    )
+    const clientOnboarding = await completeOnboardingLogic(
+      { userId: 'cli-user-1', role: 'client' },
+      onboardingDeps,
+    )
+    const designerUser = designerOnboarding.user
+    const clientUser = clientOnboarding.user
+    expect(designerUser.role).toBe('designer')
+    expect(clientUser.role).toBe('client')
+
+    // 2. Designer saves studio profile & creates 1 portfolio work
+    const ensureDesignerProfile = async (
+      u: SessionUser,
+    ): Promise<DesignerProfileSummary> => {
+      const existing = [...profiles.values()].find((p) => p.userId === u.id)
+      if (!existing) throw new Error('missing designer profile')
+      return existing
+    }
+
+    const savedProfile = await updateDesignerProfileLogic(
+      designerUser,
+      {
+        bio: 'Desainer interior residensial bergaya Japandi hangat.',
+        city: 'Jakarta Selatan',
+        startingPrice: 3_500_000,
+        styles: ['Japandi', 'Warm Minimalist'],
+        roomTypes: ['living_room', 'bedroom'],
+      },
+      {
+        ensureDesignerProfile,
+        saveProfile: async (profileId, input, ts) => {
+          const current = profiles.get(profileId)!
+          const updated: DesignerProfileSummary = {
+            ...current,
+            bio: input.bio ?? null,
+            city: input.city ?? null,
+            startingPrice: input.startingPrice ?? null,
+            styles: [...input.styles],
+            roomTypes: [...input.roomTypes],
+            lastSeenAt: ts.toISOString(),
+          }
+          profiles.set(profileId, updated)
+          return updated
+        },
+        now,
+      },
+    )
+    expect(savedProfile.city).toBe('Jakarta Selatan')
+
+    const createdWork = await createPortfolioItemLogic(
+      designerUser,
+      {
+        title: 'Ruang Keluarga Kemang',
+        description: 'Sentuhan oak alami dan pencahayaan indirect hangat.',
+        imageUrl: 'https://cdn.ruangdesain.id/portfolio/des-user-1/kemang.webp',
+        category: 'living_room',
+        completionYear: 2026,
+        isCover: true,
+        sortOrder: 0,
+      },
+      {
+        ensureDesignerProfile,
+        listPortfolioForDesigner: async (profileId) =>
+          portfolio
+            .filter((item) => item.designerId === profileId)
+            .map((item) => ({
+              id: item.id,
+              sortOrder: item.sortOrder,
+              isCover: item.isCover,
+            })),
+        clearCoverForDesigner: async (profileId) => {
+          for (const item of portfolio) {
+            if (item.designerId === profileId) item.isCover = false
+          }
+        },
+        insertPortfolioItem: async (values) => {
+          const item: PortfolioWorkItem = {
+            id: `work-${seq++}`,
+            designerId: values.designerId,
+            title: values.title,
+            description: values.description,
+            imageUrl: values.imageUrl,
+            category: values.category,
+            completionYear: values.completionYear,
+            isCover: values.isCover,
+            sortOrder: values.sortOrder,
+            isFavorited: false,
+            createdAt: now().toISOString(),
+          }
+          portfolio.push(item)
+          return item
+        },
+      },
+    )
+    expect(createdWork.isCover).toBe(true)
+
+    // 3. Client bookmarks inspiration on Explore & verifies Explore feed
+    const favToggle = await toggleFavoriteLogic(
+      clientUser,
+      { portfolioItemId: createdWork.id },
+      {
+        portfolioExists: async (id) => portfolio.some((w) => w.id === id),
+        hasFavorite: async (userId, workId) =>
+          favorites.has(`${userId}:${workId}`),
+        insertFavorite: async (userId, workId) => {
+          favorites.add(`${userId}:${workId}`)
+        },
+        deleteFavorite: async (userId, workId) => {
+          favorites.delete(`${userId}:${workId}`)
+        },
+      },
+    )
+    expect(favToggle.favorited).toBe(true)
+
+    const exploreDeps = {
+      isDbConfigured: () => true,
+      now,
+      loadSnapshot: async (viewerClientId: string | null) => {
+        const designerList = [...profiles.values()]
+        return {
+          designers: designerList.map((p) => ({
+            id: p.id,
+            userId: p.userId,
+            name: p.name,
+            avatarUrl: p.avatarUrl,
+            bio: p.bio,
+            city: p.city,
+            startingPrice: p.startingPrice,
+            styles: p.styles,
+            roomTypes: p.roomTypes,
+            lastSeenAt: p.lastSeenAt,
+          })),
+          portfolioItems: portfolio.map((w) => ({
+            id: w.id,
+            designerId: w.designerId,
+            title: w.title,
+            description: w.description,
+            imageUrl: w.imageUrl,
+            category: w.category,
+            completionYear: w.completionYear,
+            isCover: w.isCover,
+            sortOrder: w.sortOrder,
+            createdAt: w.createdAt,
+          })),
+          reviewStats: designerList.map((p) => {
+            const designerRevs = reviews.filter((r) => r.designerId === p.userId)
+            const avg =
+              designerRevs.length > 0
+                ? designerRevs.reduce((s, r) => s + r.rating, 0) /
+                  designerRevs.length
+                : null
+            return {
+              designerUserId: p.userId,
+              reviewCount: designerRevs.length,
+              averageRating: avg,
+            }
+          }),
+          favoritePortfolioIds: viewerClientId
+            ? [...favorites]
+                .filter((k) => k.startsWith(`${viewerClientId}:`))
+                .map((k) => k.split(':')[1] ?? '')
+            : [],
+        }
+      },
+    }
+
+    const exploreFeed = await getExplorePageDataLogic(
+      { tab: 'inspirations' },
+      clientUser,
+      exploreDeps,
+    )
+    expect(exploreFeed.inspirations).toHaveLength(1)
+    expect(exploreFeed.inspirations[0]?.isFavorited).toBe(true)
+    expect(exploreFeed.favorites).toHaveLength(1)
+
+    // 4. Client submits 3-step Spatial Brief -> Order enters 'applied'
+    const briefSubmission = await submitBriefApplicationLogic(
+      clientUser,
+      {
+        designerId: savedProfile.id,
+        roomCategory: 'living_room',
+        lengthM: 5.5,
+        widthM: 4.0,
+        ceilingHeightM: 3.1,
+        roomPhotoKeys: [
+          `briefs/${clientUser.id}/foto-1.webp`,
+          `briefs/${clientUser.id}/foto-2.webp`,
+        ],
+        sketchKey: `briefs/${clientUser.id}/denah.pdf`,
+        stylePreference: 'Japandi Hangat',
+        budgetMin: 3_000_000,
+        budgetMax: 6_000_000,
+        constraintsNotes: 'Pertahankan jendela menghadap taman.',
+        inspirationUrls: [createdWork.imageUrl],
+      },
+      {
+        isDbConfigured: () => true,
+        findTargetDesigner: async (profId) => {
+          const p = profiles.get(profId)
+          if (!p) return null
+          return {
+            id: p.id,
+            userId: p.userId,
+            name: p.name,
+            avatarUrl: p.avatarUrl,
+            city: p.city,
+            styles: p.styles,
+            roomTypes: p.roomTypes,
+            lastSeenAt: p.lastSeenAt,
+          }
+        },
+        createBriefAndOrder: async (payload) => {
+          const ts = now()
+          const briefId = `brf-${seq++}`
+          const orderId = `ord-${seq++}`
+          briefs.set(briefId, {
+            id: briefId,
+            clientId: payload.clientId,
+            designerUserId: payload.designerUserId,
+            roomCategory: payload.roomCategory,
+            lengthM: Number(payload.lengthM),
+            widthM: Number(payload.widthM),
+            ceilingHeightM: Number(payload.ceilingHeightM),
+            floorAreaM2: Number(payload.floorAreaM2),
+            roomPhotoKeys: payload.roomPhotos,
+            sketchKey: payload.sketchUrl,
+            stylePreference: payload.stylePreference,
+            budgetMin: payload.budgetMin,
+            budgetMax: payload.budgetMax,
+            constraintsNotes: payload.constraintsNotes,
+            inspirationUrls: payload.inspirationUrls,
+            createdAt: ts,
+          })
+          orders.set(orderId, {
+            id: orderId,
+            briefId,
+            clientId: payload.clientId,
+            designerId: payload.designerUserId,
+            status: 'applied',
+            declineReason: null,
+            activeOfferId: null,
+            workStartedAt: null,
+            deadlineAt: null,
+            paymentExpiresAt: null,
+            completedAt: null,
+            revisionsUsed: 0,
+            createdAt: ts,
+            updatedAt: ts,
+          })
+          return { briefId, orderId }
+        },
+      },
+    )
+    expect(briefSubmission.status).toBe('applied')
+    const orderId = briefSubmission.orderId
+
+    // 5. Pre-payment Chat exchange + read receipt + live WS broadcast
+    roomHub.join(orderId, clientUser.id, {
+      id: 'ws-cli-1',
+      sendText: (txt) => clientWsEvents.push(JSON.parse(txt) as WsServerEvent),
+    })
+    roomHub.join(orderId, designerUser.id, {
+      id: 'ws-des-1',
+      sendText: (txt) => designerWsEvents.push(JSON.parse(txt) as WsServerEvent),
+    })
+
+    const chatDeps = {
+      isDbConfigured: () => true,
+      loadOrderParticipant: async (oid: string) => {
+        const o = orders.get(oid)
+        if (!o) return null
+        const activeOffer = o.activeOfferId ? offers.get(o.activeOfferId) : null
+        return {
+          id: o.id,
+          clientId: o.clientId,
+          clientName: clientUser.name,
+          clientAvatarUrl: null,
+          designerId: o.designerId,
+          designerName: designerUser.name,
+          designerAvatarUrl: null,
+          designerLastSeenAt: null,
+          status: o.status,
+          activeOfferExpiresAt: activeOffer?.expiresAt
+            ? new Date(activeOffer.expiresAt)
+            : null,
+          paymentExpiresAt: o.paymentExpiresAt ? new Date(o.paymentExpiresAt) : null,
+          createdAt: new Date(o.createdAt),
+          updatedAt: new Date(o.updatedAt),
+        }
+      },
+      insertMessage: async (data: {
+        orderId: string
+        senderId: string
+        messageType: 'text' | 'image' | 'file'
+        content: string
+        attachmentKey: string | null
+        attachmentName: string | null
+        attachmentMime: string | null
+        attachmentSize: number | null
+        createdAt: Date
+      }): Promise<ChatStoredMessageRecord> => {
+        const rec: ChatStoredMessageRecord = {
+          id: `msg-${seq++}`,
+          orderId: data.orderId,
+          senderId: data.senderId,
+          messageType: data.messageType,
+          content: data.content,
+          attachmentKey: data.attachmentKey,
+          attachmentName: data.attachmentName,
+          attachmentMime: data.attachmentMime,
+          attachmentSize: data.attachmentSize,
+          readAt: null,
+          createdAt: data.createdAt,
+        }
+        messages.push(rec)
+        return rec
+      },
+      markUnreadMessagesAsRead: async (
+        oid: string,
+        readerUserId: string,
+        readAt: Date,
+      ) => {
+        const updatedIds: string[] = []
+        for (const msg of messages) {
+          if (
+            msg.orderId === oid &&
+            msg.senderId !== readerUserId &&
+            msg.readAt === null
+          ) {
+            msg.readAt = readAt
+            updatedIds.push(msg.id)
+          }
+        }
+        return updatedIds
+      },
+      touchDesignerLastSeen: async () => {},
+      isR2Configured: () => false,
+      roomHub,
+      now,
+    }
+
+    advanceClock(5)
+    const sentChat = await persistOrderChatMessageLogic(
+      clientUser,
+      {
+        orderId,
+        messageType: 'text',
+        content: 'Halo Kak Nadia, apakah sofa existing bisa dipertahankan?',
+      },
+      chatDeps,
+    )
+    expect(sentChat.deliveryStatus).toBe('sent')
+    expect(
+      designerWsEvents.some(
+        (ev) => ev.type === 'message_new' && ev.message.id === sentChat.id,
+      ),
+    ).toBe(true)
+
+    advanceClock(1)
+    const readRes = await markOrderChatReadLogic(
+      designerUser,
+      { orderId },
+      chatDeps,
+    )
+    expect(readRes.messageIds).toContain(sentChat.id)
+    expect(
+      clientWsEvents.some(
+        (ev) =>
+          ev.type === 'read_receipt' && ev.messageIds.includes(sentChat.id),
+      ),
+    ).toBe(true)
+
+    // 6. Designer quotes offer -> Client accepts -> 'awaiting_payment'
+    const makeOrderMutationTx = (): OrderMutationTx => ({
+      findLockedOrder: async (oid) => {
+        const o = orders.get(oid)
+        return o ? { ...o } : null
+      },
+      findOfferById: async (offId) => {
+        const off = offers.get(offId)
+        return off ? { ...off } : null
+      },
+      markExpired: async () => {},
+      supersedePendingOffers: async (oid) => {
+        for (const off of offers.values()) {
+          if (off.orderId === oid && off.status === 'pending') {
+            off.status = 'superseded'
+          }
+        }
+      },
+      insertOffer: async (data) => {
+        const off: StoredOfferState = {
+          id: `off-${seq++}`,
+          orderId: data.orderId,
+          designerId: data.designerId,
+          price: data.price,
+          durationDays: data.durationDays,
+          deliverables: [...data.deliverables],
+          maxRevisions: data.maxRevisions,
+          status: 'pending',
+          expiresAt: data.expiresAt,
+          createdAt: now(),
+        }
+        offers.set(off.id, off)
+        return { ...off }
+      },
+      updateOfferStatus: async (offId, status) => {
+        const off = offers.get(offId)
+        if (off) off.status = status
+      },
+      updateOrderState: async (oid, patch) => {
+        const current = orders.get(oid)!
+        orders.set(oid, {
+          ...current,
+          status: patch.status,
+          activeOfferId:
+            patch.activeOfferId !== undefined
+              ? patch.activeOfferId
+              : current.activeOfferId,
+          declineReason:
+            patch.declineReason !== undefined
+              ? patch.declineReason
+              : current.declineReason,
+          paymentExpiresAt:
+            patch.paymentExpiresAt !== undefined
+              ? patch.paymentExpiresAt
+              : current.paymentExpiresAt,
+          updatedAt: patch.updatedAt,
+        })
+      },
+    })
+
+    const orderMutationDeps = {
+      isDbConfigured: () => true,
+      runInTransaction: async <T>(cb: (tx: OrderMutationTx) => Promise<T>) =>
+        cb(makeOrderMutationTx()),
+      now,
+    }
+
+    advanceClock(5)
+    const sentOffer = await sendOfferLogic(
+      designerUser,
+      {
+        orderId,
+        price: 5_000_000,
+        durationDays: 7,
+        deliverables: ['Denah 2D Lengkap', 'Render 3D Fotorealistik', 'Daftar Palet Material'],
+        maxRevisions: 2,
+      },
+      orderMutationDeps,
+    )
+    expect(orders.get(orderId)?.status).toBe('offered')
+
+    advanceClock(2)
+    const acceptedOffer = await acceptOfferLogic(
+      clientUser,
+      { orderId, offerId: sentOffer.id },
+      orderMutationDeps,
+    )
+    expect(acceptedOffer.status).toBe('awaiting_payment')
+
+    // 7. DOKU Checkout creation & HMAC-SHA256 webhook settlement -> 'consultation' & ledger +5_000_000
+    const makePaymentTx = (): PaymentTx => ({
+      findLockedOrderById: async (oid) => {
+        const o = orders.get(oid)
+        if (!o) return null
+        const b = briefs.get(o.briefId)!
+        return {
+          id: o.id,
+          clientId: o.clientId,
+          clientName: clientUser.name,
+          clientEmail: clientUser.email,
+          designerId: o.designerId,
+          designerName: designerUser.name,
+          designerProfileId: savedProfile.id,
+          roomCategory: b.roomCategory,
+          status: o.status,
+          activeOfferId: o.activeOfferId,
+          paymentExpiresAt: o.paymentExpiresAt ? new Date(o.paymentExpiresAt) : null,
+          updatedAt: new Date(o.updatedAt),
+          createdAt: new Date(o.createdAt),
+        }
+      },
+      findLockedOfferById: async (offId) => {
+        const off = offers.get(offId)
+        if (!off) return null
+        return {
+          id: off.id,
+          orderId: off.orderId,
+          designerId: off.designerId,
+          price: off.price,
+          durationDays: off.durationDays,
+          deliverables: off.deliverables,
+          maxRevisions: off.maxRevisions,
+          status: off.status,
+          expiresAt: new Date(off.expiresAt).toISOString(),
+          createdAt: new Date(off.createdAt).toISOString(),
+        }
+      },
+      findPendingPaymentByOrder: async (oid) => {
+        for (const p of payments.values()) {
+          if (p.orderId === oid && p.status === 'pending') return { ...p }
+        }
+        return null
+      },
+      findOrderIdByInvoiceNumber: async (inv) => {
+        for (const p of payments.values()) {
+          if (p.invoiceNumber === inv) return p.orderId
+        }
+        return null
+      },
+      findLockedPaymentByInvoice: async (inv) => {
+        for (const p of payments.values()) {
+          if (p.invoiceNumber === inv) return { ...p }
+        }
+        return null
+      },
+      markOrderAndPendingPaymentsExpired: async () => {},
+      insertPendingPayment: async (data) => {
+        const rec: StoredPaymentRecord = {
+          id: `pay-${seq++}`,
+          orderId: data.orderId,
+          offerId: data.offerId,
+          invoiceNumber: data.invoiceNumber,
+          amount: data.amount,
+          dokuPaymentUrl: data.dokuPaymentUrl,
+          dokuSessionId: data.dokuSessionId,
+          paymentMethod: null,
+          status: 'pending',
+          expiresAt: data.expiresAt,
+          paidAt: null,
+          rawNotification: null,
+          createdAt: now(),
+          updatedAt: now(),
+        }
+        payments.set(rec.id, rec)
+        return { ...rec }
+      },
+      markPaymentPaid: async (paymentId, patch) => {
+        const p = payments.get(paymentId)!
+        payments.set(paymentId, {
+          ...p,
+          status: 'paid',
+          paidAt: patch.paidAt,
+          paymentMethod: patch.paymentMethod,
+          rawNotification: patch.rawNotification,
+          updatedAt: patch.updatedAt,
+        })
+      },
+      markPaymentExpired: async () => {},
+      updatePaymentNotificationOnly: async () => {},
+      updateOrderToConsultation: async (oid, ts) => {
+        const current = orders.get(oid)!
+        orders.set(oid, {
+          ...current,
+          status: 'consultation',
+          updatedAt: ts,
+        })
+      },
+      insertPaymentReceivedLedger: async (data) => {
+        ledgerEntries.push({
+          id: `led-${seq++}`,
+          orderId: data.orderId,
+          designerId: data.designerId,
+          entryType: 'payment_received',
+          amount: data.amount,
+          notes: data.notes,
+          createdAt: data.createdAt,
+        })
+      },
+    })
+
+    advanceClock(2)
+    const createdPayment = await createOrReuseOrderPaymentLogic(
+      clientUser,
+      orderId,
+      {
+        isDbConfigured: () => true,
+        runInTransaction: async (cb) => cb(makePaymentTx()),
+        generateInvoiceNumber: () => 'RDS-E2E-001',
+        getAppBaseUrl: () => dokuEnv.BETTER_AUTH_URL,
+        createCheckoutInvoice: async (params) => ({
+          invoiceNumber: params.invoiceNumber,
+          paymentUrl: `https://sandbox.doku.com/checkout/${params.invoiceNumber}`,
+          sessionId: 'doku-sess-e2e-1',
+          expiresAt: new Date(now().getTime() + 24 * 3_600_000),
+        }),
+        now,
+      },
+    )
+    expect(createdPayment.invoiceNumber).toBe('RDS-E2E-001')
+
+    advanceClock(3)
+    const webhookPayload = JSON.stringify({
+      order: { invoice_number: 'RDS-E2E-001', amount: 5_000_000 },
+      transaction: { status: 'SUCCESS' },
+      channel: { id: 'VIRTUAL_ACCOUNT_BCA' },
+      additional_info: { order_id: orderId },
+    })
+    const reqId = 'doku-req-e2e-1'
+    const reqTimestamp = `${now().toISOString().slice(0, 19)}Z`
+    const digest = crypto
+      .createHash('sha256')
+      .update(webhookPayload, 'utf8')
+      .digest('base64')
+    const componentStr = [
+      `Client-Id:${dokuEnv.DOKU_CLIENT_ID}`,
+      `Request-Id:${reqId}`,
+      `Request-Timestamp:${reqTimestamp}`,
+      `Request-Target:${dokuEnv.DOKU_NOTIFICATION_PATH}`,
+      `Digest:${digest}`,
+    ].join('\n')
+    const signature = `HMACSHA256=${crypto
+      .createHmac('sha256', dokuEnv.DOKU_SECRET_KEY)
+      .update(componentStr, 'utf8')
+      .digest('base64')}`
+
+    const webhookResult = await processDokuWebhookLogic(
+      {
+        'Client-Id': dokuEnv.DOKU_CLIENT_ID,
+        'Request-Id': reqId,
+        'Request-Timestamp': reqTimestamp,
+        Signature: signature,
+      },
+      webhookPayload,
+      {
+        isDbConfigured: () => true,
+        verifyWebhook: (hdrs, body) =>
+          verifyDokuWebhook(hdrs, body, { env: dokuEnv, now }),
+        runInTransaction: async (cb) => cb(makePaymentTx()),
+        now,
+      },
+    )
+    expect(webhookResult.httpStatus).toBe(200)
+    expect(orders.get(orderId)?.status).toBe('consultation')
+    expect(computeDesignerLedgerSummary(ledgerEntries)).toEqual({
+      inEscrowBalance: 5_000_000,
+      availableBalance: 0,
+    })
+
+    // 8. Designer starts work -> uploads v1 -> Client requests revision -> Designer uploads Final
+    const makeDeliveryTx = (): DeliveryTx => ({
+      findLockedOrderById: async (oid) => {
+        const o = orders.get(oid)
+        if (!o) return null
+        const off = o.activeOfferId ? offers.get(o.activeOfferId) : null
+        const paidSum = ledgerEntries
+          .filter((e) => e.orderId === oid && e.entryType === 'payment_received')
+          .reduce((sum, e) => sum + e.amount, 0)
+        return {
+          id: o.id,
+          clientId: o.clientId,
+          clientName: clientUser.name,
+          designerId: o.designerId,
+          designerName: designerUser.name,
+          status: o.status,
+          activeOfferId: o.activeOfferId,
+          activeOffer: off
+            ? {
+                id: off.id,
+                orderId: off.orderId,
+                designerId: off.designerId,
+                price: off.price,
+                durationDays: off.durationDays,
+                deliverables: off.deliverables,
+                maxRevisions: off.maxRevisions,
+                status: off.status,
+                expiresAt: new Date(off.expiresAt),
+                createdAt: new Date(off.createdAt),
+              }
+            : null,
+          workStartedAt: o.workStartedAt ? new Date(o.workStartedAt) : null,
+          deadlineAt: o.deadlineAt ? new Date(o.deadlineAt) : null,
+          paymentExpiresAt: o.paymentExpiresAt ? new Date(o.paymentExpiresAt) : null,
+          completedAt: o.completedAt ? new Date(o.completedAt) : null,
+          revisionsUsed: o.revisionsUsed,
+          paymentReceivedAmount: paidSum,
+          createdAt: new Date(o.createdAt),
+          updatedAt: new Date(o.updatedAt),
+        }
+      },
+      listOrderDeliveries: async (oid) =>
+        deliveries
+          .filter((d) => d.orderId === oid)
+          .sort((a, b) => a.versionNumber - b.versionNumber),
+      markOrderInProgress: async (oid, patch) => {
+        const o = orders.get(oid)
+        if (!o || o.status !== 'consultation') return false
+        orders.set(oid, {
+          ...o,
+          status: 'in_progress',
+          workStartedAt: patch.workStartedAt,
+          deadlineAt: patch.deadlineAt,
+          updatedAt: patch.updatedAt,
+        })
+        return true
+      },
+      insertDeliveryAndMarkDelivered: async (payload) => {
+        const rec: StoredDeliveryRecord = {
+          id: `del-${seq++}`,
+          orderId: payload.orderId,
+          versionNumber: payload.versionNumber,
+          versionLabel: payload.versionLabel,
+          previewUrls: [...payload.previewUrls],
+          finalFileKeys: [...payload.finalFileKeys],
+          designerNotes: payload.designerNotes,
+          isFinalApproved: false,
+          createdAt: payload.createdAt,
+        }
+        deliveries.push(rec)
+        const o = orders.get(payload.orderId)!
+        orders.set(payload.orderId, {
+          ...o,
+          status: 'delivered',
+          updatedAt: payload.createdAt,
+        })
+        return rec
+      },
+      incrementRevisionAndInsertNote: async (payload) => {
+        const o = orders.get(payload.orderId)!
+        orders.set(payload.orderId, {
+          ...o,
+          status: 'revision_requested',
+          revisionsUsed: payload.nextRevisionsUsed,
+          updatedAt: payload.createdAt,
+        })
+        const msg: ChatStoredMessageRecord = {
+          id: `msg-${seq++}`,
+          orderId: payload.orderId,
+          senderId: payload.senderId,
+          messageType: 'revision_note',
+          content: payload.revisionNote,
+          attachmentKey: null,
+          attachmentName: null,
+          attachmentMime: null,
+          attachmentSize: null,
+          readAt: null,
+          createdAt: payload.createdAt,
+        }
+        messages.push(msg)
+        return {
+          id: msg.id,
+          orderId: msg.orderId,
+          senderId: msg.senderId,
+          messageType: 'revision_note',
+          content: msg.content,
+          createdAt: msg.createdAt,
+        }
+      },
+      approveOrderDesignInTx: async (payload) => {
+        for (const d of deliveries) {
+          if (d.orderId === payload.orderId) {
+            d.isFinalApproved = d.id === payload.deliveryId
+          }
+        }
+        const o = orders.get(payload.orderId)!
+        orders.set(payload.orderId, {
+          ...o,
+          status: 'completed',
+          completedAt: payload.completedAt,
+          updatedAt: payload.completedAt,
+        })
+        ledgerEntries.push({
+          id: `led-${seq++}`,
+          orderId: payload.orderId,
+          designerId: payload.designerId,
+          entryType: 'escrow_release',
+          amount: payload.amount,
+          notes: payload.notes,
+          createdAt: payload.completedAt,
+        })
+      },
+      findReviewByOrderId: async (oid) =>
+        reviews.find((r) => r.orderId === oid) ?? null,
+      insertOrderReview: async (payload) => {
+        const rec: StoredReviewRecord = {
+          id: `rev-${seq++}`,
+          orderId: payload.orderId,
+          clientId: payload.clientId,
+          designerId: payload.designerId,
+          rating: payload.rating,
+          comment: payload.comment,
+          createdAt: payload.createdAt,
+        }
+        reviews.push(rec)
+        return rec
+      },
+    })
+
+    const deliveryDeps: DeliveryServiceDeps = {
+      isDbConfigured: () => true,
+      now,
+      roomHub,
+      runInTransaction: async (cb) => cb(makeDeliveryTx()),
+    }
+
+    advanceClock(10)
+    const started = await startOrderWorkLogic(
+      designerUser,
+      { orderId },
+      deliveryDeps,
+    )
+    expect(started.status).toBe('in_progress')
+    expect(new Date(started.deadlineAt).getTime()).toBeGreaterThan(now().getTime())
+
+    const v1FinalKey = `orders/${orderId}/delivery_final/${designerUser.id}/paket-v1.pdf`
+    const v1 = await submitDeliveryVersionLogic(
+      designerUser,
+      {
+        orderId,
+        previewKeys: [`orders/${orderId}/delivery_preview/${designerUser.id}/v1.webp`],
+        finalFileKeys: [v1FinalKey],
+        designerNotes: 'Konsep awal ruang keluarga Japandi.',
+        markAsFinal: false,
+      },
+      deliveryDeps,
+    )
+    expect(v1.versionLabel).toBe('v1')
+
+    advanceClock(15)
+    const revReq = await requestOrderRevisionLogic(
+      clientUser,
+      {
+        orderId,
+        revisionNote: 'Tolong tambahkan aksen kayu pada rak TV sisi utara.',
+      },
+      deliveryDeps,
+    )
+    expect(revReq.orderStatus).toBe('revision_requested')
+    expect(revReq.revisionsUsed).toBe(1)
+    expect(
+      designerWsEvents.some(
+        (ev) =>
+          ev.type === 'message_new' && ev.message.messageType === 'revision_note',
+      ),
+    ).toBe(true)
+
+    advanceClock(30)
+    const finalFileKey = `orders/${orderId}/delivery_final/${designerUser.id}/master-final.zip`
+    const finalDeliv = await submitDeliveryVersionLogic(
+      designerUser,
+      {
+        orderId,
+        previewKeys: [`orders/${orderId}/delivery_preview/${designerUser.id}/final.webp`],
+        finalFileKeys: [finalFileKey],
+        designerNotes: 'Revisi rak TV selesai, siap review final.',
+        markAsFinal: true,
+      },
+      deliveryDeps,
+    )
+    expect(finalDeliv.versionLabel).toBe('Final')
+
+    const orderDetailDeps = {
+      isDbConfigured: () => true,
+      isR2Configured: () => true,
+      signGetUrl: async (key: string) => `https://signed.r2.test/${key}`,
+      now,
+      loadDetailSnapshot: async (oid: string): Promise<DetailSnapshot | null> => {
+        const o = orders.get(oid)
+        if (!o) return null
+        const b = briefs.get(o.briefId)!
+        const rev = reviews.find((r) => r.orderId === oid) ?? null
+        return {
+          order: {
+            id: o.id,
+            briefId: o.briefId,
+            clientId: o.clientId,
+            clientName: clientUser.name,
+            clientAvatarUrl: null,
+            designerId: o.designerId,
+            designerProfileId: savedProfile.id,
+            designerName: designerUser.name,
+            designerAvatarUrl: null,
+            designerLastSeenAt: now(),
+            status: o.status,
+            declineReason: o.declineReason,
+            activeOfferId: o.activeOfferId,
+            workStartedAt: o.workStartedAt,
+            deadlineAt: o.deadlineAt,
+            paymentExpiresAt: o.paymentExpiresAt ?? null,
+            completedAt: o.completedAt,
+            revisionsUsed: o.revisionsUsed,
+            createdAt: o.createdAt,
+            updatedAt: o.updatedAt,
+          },
+          brief: {
+            id: b.id,
+            roomCategory: b.roomCategory,
+            lengthM: b.lengthM,
+            widthM: b.widthM,
+            ceilingHeightM: b.ceilingHeightM,
+            floorAreaM2: b.floorAreaM2,
+            roomPhotoKeys: b.roomPhotoKeys,
+            sketchKey: b.sketchKey,
+            stylePreference: b.stylePreference,
+            budgetMin: b.budgetMin,
+            budgetMax: b.budgetMax,
+            constraintsNotes: b.constraintsNotes,
+            inspirationUrls: b.inspirationUrls,
+            createdAt: b.createdAt,
+          },
+          offers: [...offers.values()].filter((off) => off.orderId === oid),
+          messagesPreview: messages
+            .filter((m) => m.orderId === oid)
+            .map((m) => ({
+              id: m.id,
+              senderId: m.senderId,
+              senderName: m.senderId === clientUser.id ? clientUser.name : designerUser.name,
+              messageType: m.messageType,
+              content: m.content,
+              attachmentKey: m.attachmentKey,
+              attachmentName: m.attachmentName,
+              attachmentMime: m.attachmentMime,
+              attachmentSize: m.attachmentSize,
+              createdAt: m.createdAt,
+              readAt: m.readAt,
+            })),
+          unreadCount: 0,
+          deliveries: deliveries.filter((d) => d.orderId === oid),
+          review: rev,
+        }
+      },
+    }
+
+    // Verify Client CANNOT download final file before approval (both detail loader & getPrivateAssetUrlLogic)
+    const detailWhileDelivered = await getOrderDetailLogic(
+      clientUser,
+      orderId,
+      orderDetailDeps,
+    )
+    expect(detailWhileDelivered?.deliveries).toHaveLength(2)
+    expect(
+      detailWhileDelivered?.deliveries?.every(
+        (d) => d.signedFinalUrls.length === 0,
+      ),
+    ).toBe(true)
+    let lockedFinalErr: unknown = null
+    try {
+      await getPrivateAssetUrlLogic(
+        clientUser,
+        { objectKey: finalFileKey, orderId },
+        {
+          isConfigured: () => true,
+          signGetUrl: async (k) => `https://signed.r2.test/${k}`,
+          findOrderById: async (oid) => {
+            const o = orders.get(oid)
+            if (!o) return null
+            const b = briefs.get(o.briefId)!
+            return {
+              id: o.id,
+              clientId: o.clientId,
+              designerId: o.designerId,
+              status: o.status,
+              briefRoomPhotos: b.roomPhotoKeys,
+              briefSketchUrl: b.sketchKey,
+            }
+          },
+        },
+      )
+    } catch (err) {
+      lockedFinalErr = err
+    }
+    expect((lockedFinalErr as { statusCode?: number }).statusCode).toBe(403)
+
+    // 9. Client approves Final -> 'completed', escrow released, final URLs unlocked
+    advanceClock(5)
+    const approved = await approveOrderDesignLogic(
+      clientUser,
+      { orderId },
+      deliveryDeps,
+    )
+    expect(approved.status).toBe('completed')
+    expect(approved.releasedAmount).toBe(5_000_000)
+    expect(computeDesignerLedgerSummary(ledgerEntries)).toEqual({
+      inEscrowBalance: 0,
+      availableBalance: 5_000_000,
+    })
+
+    const detailAfterApproval = await getOrderDetailLogic(
+      clientUser,
+      orderId,
+      orderDetailDeps,
+    )
+    const unlockedFinal = detailAfterApproval?.deliveries?.find(
+      (d) => d.id === finalDeliv.deliveryId,
+    )
+    expect(unlockedFinal?.isFinalApproved).toBe(true)
+    expect(unlockedFinal?.signedFinalUrls).toEqual([
+      `https://signed.r2.test/${finalFileKey}`,
+    ])
+
+    // 10. Client submits 5-star review -> verified on Public Profile, Explore & Designer Orders Hub
+    advanceClock(5)
+    const review = await submitOrderReviewLogic(
+      clientUser,
+      {
+        orderId,
+        rating: 5,
+        comment: 'Eksekusi Japandi luar biasa rapi dan komunikatif.',
+      },
+      deliveryDeps,
+    )
+    expect(review.rating).toBe(5)
+
+    const publicProfile = await getPublicDesignerProfileLogic(
+      savedProfile.id,
+      clientUser,
+      {
+        isDbConfigured: () => true,
+        findPublicDesigner: async (profId) => profiles.get(profId) ?? null,
+        findPortfolioByDesignerId: async (profId) =>
+          portfolio.filter((w) => w.designerId === profId),
+        findReviewsByDesignerUserId: async (desUid) =>
+          reviews
+            .filter((r) => r.designerId === desUid)
+            .map((r) => ({
+              id: r.id,
+              orderId: r.orderId,
+              clientName: clientUser.name,
+              clientAvatarUrl: null,
+              roomCategory: briefs.get(orders.get(r.orderId)!.briefId)!.roomCategory,
+              rating: r.rating,
+              comment: r.comment,
+              createdAt: r.createdAt.toISOString(),
+            })),
+        findClientFavoriteIds: async () => new Set(),
+      },
+    )
+    expect(publicProfile?.averageRating).toBe(5)
+    expect(publicProfile?.reviewCount).toBe(1)
+
+    const exploreDesigners = await getExploreDesignersLogic({}, exploreDeps)
+    expect(exploreDesigners[0]?.averageRating).toBe(5)
+    expect(exploreDesigners[0]?.reviewCount).toBe(1)
+
+    const designerHub = await getOrdersHubLogic(designerUser, {
+      isDbConfigured: () => true,
+      now,
+      loadHubSnapshot: async (viewer): Promise<HubSnapshot> => ({
+        orders: [...orders.values()]
+          .filter((o) => o.designerId === viewer.id)
+          .map((o) => {
+            const b = briefs.get(o.briefId)!
+            const off = o.activeOfferId ? offers.get(o.activeOfferId) : null
+            return {
+              id: o.id,
+              briefId: o.briefId,
+              status: o.status,
+              roomCategory: b.roomCategory,
+              counterpartyUserId: clientUser.id,
+              counterpartyName: clientUser.name,
+              counterpartyAvatarUrl: null,
+              designerProfileId: savedProfile.id,
+              offeredPrice: off?.price ?? null,
+              offeredDurationDays: off?.durationDays ?? null,
+              unreadCount: 0,
+              activeOfferId: o.activeOfferId,
+              activeOfferStatus: off?.status ?? null,
+              activeOfferExpiresAt: off?.expiresAt ?? null,
+              deadlineAt: o.deadlineAt,
+              paymentExpiresAt: o.paymentExpiresAt ?? null,
+              createdAt: o.createdAt,
+              updatedAt: o.updatedAt,
+            }
+          }),
+        ledgerEntries: ledgerEntries
+          .filter((e) => e.designerId === viewer.id)
+          .map((e) => ({ entryType: e.entryType, amount: e.amount })),
+      }),
+    })
+    expect(designerHub.ledger).toEqual({
+      inEscrowBalance: 0,
+      availableBalance: 5_000_000,
+    })
+    expect(designerHub.items[0]?.status).toBe('completed')
   })
 })
