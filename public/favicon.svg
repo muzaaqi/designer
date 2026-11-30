@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="7" fill="#172130" />
+  <path
+    d="M5.5 25V13.5H10V25"
+    stroke="#b77b55"
+    stroke-width="2"
+    stroke-linejoin="miter"
+  />
+  <path
+    d="M13.5 25V7H18.5V25"
+    stroke="#d8c5a7"
+    stroke-width="2"
+    stroke-linejoin="miter"
+  />
+  <path
+    d="M22 25V10.5H26.5V25"
+    stroke="#b77b55"
+    stroke-width="2"
+    stroke-linejoin="miter"
+  />
+</svg>

@@ -282,4 +282,29 @@ describe('Final Review Fixes (Critical & Important)', () => {
     expect(toggleHtml).toContain('dark:hidden')
     expect(toggleHtml).toContain('dark:block')
   })
+
+  it('registers Ruang Desain SVG and PNG tab icons in __root.tsx and public/', () => {
+    const svg = readFileSync(
+      join(process.cwd(), 'public/favicon.svg'),
+      'utf8',
+    )
+    expect(svg).toContain('<svg')
+    expect(svg).toContain('#172130')
+
+    const png32 = readFileSync(join(process.cwd(), 'public/favicon-32x32.png'))
+    expect(png32.subarray(0, 4).toString('hex')).toBe('89504e47')
+
+    const appleIcon = readFileSync(
+      join(process.cwd(), 'public/apple-touch-icon.png'),
+    )
+    expect(appleIcon.subarray(0, 4).toString('hex')).toBe('89504e47')
+
+    const rootSource = readFileSync(
+      join(process.cwd(), 'src/routes/__root.tsx'),
+      'utf8',
+    )
+    expect(rootSource).toContain("href: '/favicon.svg'")
+    expect(rootSource).toContain("href: '/favicon-32x32.png'")
+    expect(rootSource).toContain("href: '/apple-touch-icon.png'")
+  })
 })
