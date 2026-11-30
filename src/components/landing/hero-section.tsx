@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { ArrowRightIcon } from 'lucide-react'
 import {
   Avatar,
@@ -46,13 +47,13 @@ export function HeroSection() {
           </p>
 
           <div className="mt-7 flex items-center">
-            <a
-              href="#designers"
+            <Link
+              to="/explore"
               className={buttonVariants({ variant: 'beige', size: 'lg' })}
             >
               Lihat Daftar Desainer
               <ArrowRightIcon data-icon="inline-end" />
-            </a>
+            </Link>
           </div>
 
           <div className="mt-8 flex flex-wrap items-center gap-3 text-xs text-white/60">

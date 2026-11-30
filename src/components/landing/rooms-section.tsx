@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { ArrowRightIcon } from 'lucide-react'
 import type { RoomCategoryItem } from '@/lib/schema/landing'
 import { SectionHead } from '@/components/landing/section-head'
@@ -26,7 +27,7 @@ export function RoomsSection({ categories }: RoomsSectionProps) {
           title="Pilih Kategori Ruanganmu"
           description="Lihat contoh penataan kamar tidur, kamar mandi, hingga dapur sesuai gaya yang kamu suka."
           actionLabel="Cari desainer"
-          actionHref="#designers"
+          actionHref="/explore"
         />
 
         <Carousel opts={{ align: 'start' }}>
@@ -64,8 +65,9 @@ export function RoomsSection({ categories }: RoomsSectionProps) {
                     </h3>
                   </div>
 
-                  <a
-                    href="#designers"
+                  <Link
+                    to="/explore"
+                    search={{ tab: 'inspirations', room: category.slug }}
                     aria-label={`Lihat inspirasi ${category.title}`}
                     className={cn(
                       buttonVariants({
@@ -77,7 +79,7 @@ export function RoomsSection({ categories }: RoomsSectionProps) {
                     )}
                   >
                     <ArrowRightIcon />
-                  </a>
+                  </Link>
                 </Card>
               </CarouselItem>
             ))}

@@ -54,11 +54,11 @@
 
 ## Fase 4 — Halaman Cari (`/explore`: Desainer, Inspirasi & Favorit)
 
-- [ ] Buat pure logic & server function `src/server/services/explore.ts` (`getExploreDesignersLogic`, `getExploreInspirationsLogic`, `getClientFavoritesLogic`) beserta skema filter Zod di `src/lib/schema/explore.ts`
-- [ ] Bangun halaman `/explore` (`max-w-7xl`, `FR-03`–`FR-04`, `FR-23`) dengan sub-navigasi **Desainer** (default), **Inspirasi** (dari karya pada profil desainer), dan **Favorit** (khusus Client tersimpan)
-- [ ] Implementasikan search bar (nama desainer, gaya, kota) serta filter (kategori ruangan, gaya desain, rentang harga awal, rating minimum, kota, status online)
-- [ ] Implementasikan toggle **Simpan / Hapus Favorit** pada karya inspirasi, empty state, dan loading skeleton sesuai layout
-- [ ] Tambah unit test filter, pencarian, kalkulasi rating dari `reviews` asli, dan bookmark favorit
+- [x] Buat pure logic & server function `src/server/services/explore.ts` (`getExploreDesignersLogic`, `getExploreInspirationsLogic`, `getClientFavoritesLogic`) beserta skema filter Zod di `src/lib/schema/explore.ts`
+- [x] Bangun halaman `/explore` (`max-w-7xl`, `FR-03`–`FR-04`, `FR-23`) dengan sub-navigasi **Desainer** (default), **Inspirasi** (dari karya pada profil desainer), dan **Favorit** (khusus Client tersimpan)
+- [x] Implementasikan search bar (nama desainer, gaya, kota) serta filter (kategori ruangan, gaya desain, rentang harga awal, rating minimum, kota, status online)
+- [x] Implementasikan toggle **Simpan / Hapus Favorit** pada karya inspirasi, empty state, dan loading skeleton sesuai layout
+- [x] Tambah unit test filter, pencarian, kalkulasi rating dari `reviews` asli, dan bookmark favorit
 
 ---
 

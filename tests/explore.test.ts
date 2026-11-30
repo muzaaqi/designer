@@ -749,4 +749,40 @@ describe('Task 3: /explore Components, Sub-Navigation & Clean Photography', () =
   })
 })
 
+describe('Task 4: /explore Route & Landing Navigation Integration', () => {
+  test('declares resilient boundaries, validateSearch, beforeLoad, and loaderDeps in src/routes/explore.tsx', () => {
+    const routeSource = readFileSync(
+      resolve(process.cwd(), 'src/routes/explore.tsx'),
+      'utf8',
+    )
+    expect(routeSource).toContain("createFileRoute('/explore')")
+    expect(routeSource).toContain('exploreSearchSchema')
+    expect(routeSource).toContain('validateSearch')
+    expect(routeSource).toContain('redirectIfUnonboardedBeforeLoad')
+    expect(routeSource).toContain('loaderDeps')
+    expect(routeSource).toContain('getExplorePageDataFn')
+    expect(routeSource).toContain('pendingComponent: ExploreSkeleton')
+    expect(routeSource).toContain('errorComponent: ExploreErrorBoundary')
+  })
+
+  test('links Landing RoomsSection category cards and HeroSection primary CTA directly to /explore', () => {
+    const roomsSource = readFileSync(
+      resolve(process.cwd(), 'src/components/landing/rooms-section.tsx'),
+      'utf8',
+    )
+    expect(roomsSource).toContain('actionHref="/explore"')
+    expect(roomsSource).toContain('to="/explore"')
+    expect(roomsSource).toContain("tab: 'inspirations'")
+    expect(roomsSource).toContain('room: category.slug')
+
+    const heroSource = readFileSync(
+      resolve(process.cwd(), 'src/components/landing/hero-section.tsx'),
+      'utf8',
+    )
+    expect(heroSource).toContain('to="/explore"')
+    expect(heroSource).not.toContain('href="#designers"')
+  })
+})
+
+
 
