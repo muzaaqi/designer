@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'bun:test'
 import { ROOM_CATEGORIES } from '@/lib/schema/domain'
 import {
@@ -9,6 +11,16 @@ import {
   normalizeDesignerProfileInput,
   portfolioWorkCreateSchema,
 } from '@/lib/schema/profile'
+import {
+  ProfileError,
+  createPortfolioItemLogic,
+  deletePortfolioItemLogic,
+  getMyProfileLogic,
+  getPublicDesignerProfileLogic,
+  setCoverPortfolioItemLogic,
+  toggleFavoriteLogic,
+  updatePortfolioItemLogic,
+} from '@/server/services/profile'
 
 describe('Task 2: Isomorphic Profile, Portfolio & Presence Contracts', () => {
   it('maps all 7 ROOM_CATEGORIES to Indonesian labels cleanly', () => {
@@ -132,5 +144,344 @@ describe('Task 2: Isomorphic Profile, Portfolio & Presence Contracts', () => {
         completionYear: new Date().getUTCFullYear() + 2,
       }).success,
     ).toBe(false)
+  })
+})
+
+describe('Task 3: Profile Service, Ownership Guards & Reviews Aggregation', () => {
+  const clientUser = {
+    id: 'cli-1',
+    name: 'Dina',
+    email: 'dina@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+
+  const designerUser = {
+    id: 'des-user-1',
+    name: 'Arunika Studio',
+    email: 'arunika@example.com',
+    image: 'https://cdn.example.com/avatar.webp',
+    role: 'designer' as const,
+  }
+
+  const baseProfile = {
+    id: 'des-prof-1',
+    userId: 'des-user-1',
+    name: 'Arunika Studio',
+    avatarUrl: 'https://cdn.example.com/avatar.webp',
+    bio: 'Desain hangat dan tenang',
+    city: 'Bandung',
+    startingPrice: 2_500_000,
+    styles: ['Japandi'],
+    roomTypes: ['bedroom' as const],
+    lastSeenAt: '2026-11-30T10:00:00.000Z',
+  }
+
+  it('returns client profile count and aggregates designer reviews via profile.userId', async () => {
+    const clientData = await getMyProfileLogic(clientUser, {
+      countClientFavorites: async () => 4,
+      ensureDesignerProfile: async () => {
+        throw new Error('Should not initialize designer profile for client')
+      },
+      findReviewsByDesignerUserId: async () => [],
+      findPortfolioByDesignerId: async () => [],
+    })
+    expect(clientData).toEqual({
+      role: 'client',
+      user: clientUser,
+      favoritesCount: 4,
+    })
+
+    const queriedDesignerUserIds: string[] = []
+    const designerData = await getMyProfileLogic(designerUser, {
+      countClientFavorites: async () => 0,
+      ensureDesignerProfile: async () => baseProfile,
+      findPortfolioByDesignerId: async () => [],
+      findReviewsByDesignerUserId: async (userId) => {
+        queriedDesignerUserIds.push(userId)
+        return [
+          {
+            id: 'rev-1',
+            orderId: 'ord-1',
+            clientName: 'Dina',
+            clientAvatarUrl: null,
+            roomCategory: 'bedroom',
+            rating: 5,
+            comment: 'Sangat rapi',
+            createdAt: '2026-11-29T10:00:00.000Z',
+          },
+          {
+            id: 'rev-2',
+            orderId: 'ord-2',
+            clientName: 'Bima',
+            clientAvatarUrl: null,
+            roomCategory: 'living_room',
+            rating: 4,
+            comment: 'Nyaman',
+            createdAt: '2026-11-28T10:00:00.000Z',
+          },
+        ]
+      },
+    })
+
+    expect(designerData.role).toBe('designer')
+    if (designerData.role === 'designer') {
+      expect(queriedDesignerUserIds).toEqual(['des-user-1'])
+      expect(designerData.reviewCount).toBe(2)
+      expect(designerData.averageRating).toBe(4.5)
+    }
+  })
+
+  it('auto-promotes first work as cover, unsets sibling covers, and promotes next work on cover deletion', async () => {
+    const createdRecords: Array<{ isCover: boolean; sortOrder: number }> = []
+    let unsetCalled = 0
+
+    const firstWork = await createPortfolioItemLogic(
+      designerUser,
+      {
+        title: 'Karya Pertama',
+        description: null,
+        imageUrl: 'https://cdn.example.com/1.webp',
+        category: 'bedroom',
+        completionYear: 2025,
+        isCover: false,
+        sortOrder: 0,
+      },
+      {
+        ensureDesignerProfile: async () => baseProfile,
+        listPortfolioForDesigner: async () => [],
+        clearCoverForDesigner: async () => {
+          unsetCalled += 1
+        },
+        insertPortfolioItem: async (values) => {
+          createdRecords.push({
+            isCover: values.isCover,
+            sortOrder: values.sortOrder,
+          })
+          return {
+            id: 'port-1',
+            designerId: baseProfile.id,
+            title: values.title,
+            description: values.description ?? null,
+            imageUrl: values.imageUrl,
+            category: values.category,
+            completionYear: values.completionYear ?? null,
+            isCover: values.isCover,
+            sortOrder: values.sortOrder,
+            createdAt: '2026-11-30T10:00:00.000Z',
+          }
+        },
+      },
+    )
+
+    expect(firstWork.isCover).toBe(true)
+    expect(unsetCalled).toBe(1)
+    expect(createdRecords[0]?.isCover).toBe(true)
+
+    const promotedIds: string[] = []
+    await deletePortfolioItemLogic(
+      designerUser,
+      { portfolioItemId: 'port-1' },
+      {
+        ensureDesignerProfile: async () => baseProfile,
+        findPortfolioItemById: async () => ({
+          id: 'port-1',
+          designerId: baseProfile.id,
+          isCover: true,
+        }),
+        deletePortfolioById: async () => {},
+        findNextPortfolioItem: async () => ({
+          id: 'port-2',
+          designerId: baseProfile.id,
+        }),
+        markPortfolioAsCover: async (id) => {
+          promotedIds.push(id)
+        },
+      },
+    )
+    expect(promotedIds).toEqual(['port-2'])
+  })
+
+  it('blocks cross-designer IDOR mutations across delete, update, and setCover', async () => {
+    const foreignItem = {
+      id: 'port-foreign',
+      designerId: 'other-designer-profile',
+      isCover: false,
+    }
+
+    await expect(
+      deletePortfolioItemLogic(
+        designerUser,
+        { portfolioItemId: 'port-foreign' },
+        {
+          ensureDesignerProfile: async () => baseProfile,
+          findPortfolioItemById: async () => foreignItem,
+          deletePortfolioById: async () => {
+            throw new Error('Must not delete foreign item')
+          },
+          findNextPortfolioItem: async () => null,
+          markPortfolioAsCover: async () => {},
+        },
+      ),
+    ).rejects.toThrow(ProfileError)
+
+    await expect(
+      updatePortfolioItemLogic(
+        designerUser,
+        {
+          portfolioItemId: 'port-foreign',
+          title: 'Hijack',
+          description: null,
+          imageUrl: 'https://cdn.example.com/1.webp',
+          category: 'kitchen',
+          completionYear: 2024,
+          isCover: true,
+          sortOrder: 0,
+        },
+        {
+          ensureDesignerProfile: async () => baseProfile,
+          findPortfolioItemById: async () => foreignItem,
+          clearCoverForDesigner: async () => {},
+          updatePortfolioById: async () => {
+            throw new Error('Must not update foreign item')
+          },
+        },
+      ),
+    ).rejects.toThrow(ProfileError)
+
+    await expect(
+      setCoverPortfolioItemLogic(
+        designerUser,
+        { portfolioItemId: 'port-foreign' },
+        {
+          ensureDesignerProfile: async () => baseProfile,
+          findPortfolioItemById: async () => foreignItem,
+          clearCoverForDesigner: async () => {},
+          markPortfolioAsCover: async () => {
+            throw new Error('Must not promote foreign item')
+          },
+        },
+      ),
+    ).rejects.toThrow(ProfileError)
+  })
+
+  it('enforces client-only favorite toggles, nonexistent item handling, and deterministic flipping', async () => {
+    await expect(
+      toggleFavoriteLogic(
+        designerUser,
+        { portfolioItemId: 'port-1' },
+        {
+          portfolioExists: async () => true,
+          hasFavorite: async () => false,
+          insertFavorite: async () => {},
+          deleteFavorite: async () => {},
+        },
+      ),
+    ).rejects.toThrow(ProfileError)
+
+    await expect(
+      toggleFavoriteLogic(
+        clientUser,
+        { portfolioItemId: 'missing-id' },
+        {
+          portfolioExists: async () => false,
+          hasFavorite: async () => false,
+          insertFavorite: async () => {},
+          deleteFavorite: async () => {},
+        },
+      ),
+    ).rejects.toThrow(ProfileError)
+
+    const favOn = await toggleFavoriteLogic(
+      clientUser,
+      { portfolioItemId: 'port-1' },
+      {
+        portfolioExists: async () => true,
+        hasFavorite: async () => false,
+        insertFavorite: async () => {},
+        deleteFavorite: async () => {},
+      },
+    )
+    expect(favOn).toEqual({ favorited: true })
+
+    const favOff = await toggleFavoriteLogic(
+      clientUser,
+      { portfolioItemId: 'port-1' },
+      {
+        portfolioExists: async () => true,
+        hasFavorite: async () => true,
+        insertFavorite: async () => {},
+        deleteFavorite: async () => {},
+      },
+    )
+    expect(favOff).toEqual({ favorited: false })
+  })
+
+  it('returns null rating without fake defaults on zero reviews and annotates Client favorites publicly', async () => {
+    const emptyDbResult = await getPublicDesignerProfileLogic(
+      'des-prof-1',
+      null,
+      {
+        isDbConfigured: () => false,
+        findPublicDesigner: async () => null,
+        findPortfolioByDesignerId: async () => [],
+        findReviewsByDesignerUserId: async () => [],
+        findClientFavoriteIds: async () => new Set(),
+      },
+    )
+    expect(emptyDbResult).toBeNull()
+
+    const publicData = await getPublicDesignerProfileLogic(
+      'des-prof-1',
+      clientUser,
+      {
+        isDbConfigured: () => true,
+        findPublicDesigner: async () => baseProfile,
+        findPortfolioByDesignerId: async () => [
+          {
+            id: 'port-1',
+            designerId: baseProfile.id,
+            title: 'Kamar Utama',
+            description: null,
+            imageUrl: 'https://cdn.example.com/1.webp',
+            category: 'bedroom',
+            completionYear: 2025,
+            isCover: true,
+            sortOrder: 0,
+            createdAt: '2026-11-30T10:00:00.000Z',
+          },
+        ],
+        findReviewsByDesignerUserId: async () => [],
+        findClientFavoriteIds: async () => new Set(['port-1']),
+      },
+    )
+
+    expect(publicData?.reviewCount).toBe(0)
+    expect(publicData?.averageRating).toBeNull()
+    expect(publicData?.portfolioItems[0]?.isFavorited).toBe(true)
+  })
+
+  it('keeps server-only modules out of src/server/functions/profile.ts and exports all 9 functions', async () => {
+    const fnSource = readFileSync(
+      join(process.cwd(), 'src/server/functions/profile.ts'),
+      'utf8',
+    )
+    expect(fnSource).not.toContain('@/server/db')
+    expect(fnSource).not.toContain('@/server/env')
+    expect(fnSource).not.toContain('@/server/auth')
+    expect(fnSource).not.toContain('drizzle-orm')
+
+    const fnModule = await import('@/server/functions/profile')
+    expect(Object.keys(fnModule).sort()).toEqual([
+      'createPortfolioItemFn',
+      'deletePortfolioItemFn',
+      'getMyProfileFn',
+      'getPublicDesignerProfileFn',
+      'refreshDesignerPresenceFn',
+      'setCoverPortfolioItemFn',
+      'toggleFavoriteFn',
+      'updateDesignerProfileFn',
+      'updatePortfolioItemFn',
+    ])
   })
 })
