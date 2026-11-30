@@ -91,11 +91,11 @@
 
 ## Fase 7 — Pembayaran DOKU Checkout, Webhook & Append-Only Ledger (`/orders/$orderId/payment`)
 
-- [ ] Sinkronkan masa berlaku invoice di `src/server/services/doku.ts` dengan aturan `24 jam` (`payment_expired`) dan siapkan mutasi pembuatan invoice untuk order `awaiting_payment` (`FR-19`)
-- [ ] Bangun endpoint webhook `/api/payments/webhook/doku` (`AGENTS.md` Rule 6): verifikasi raw request body, drift timestamp `< 300s`, perbandingan HMAC-SHA256 via `crypto.timingSafeEqual`, dan idempoten terhadap redelivery DOKU
-- [ ] Pastikan webhook mengupdate `payments.status = 'paid'`, memindahkan order `awaiting_payment` → `consultation` (dana ditahan di escrow), dan menulis `payment_received` ke `ledger_entries` secara atomik dalam `db.transaction`
-- [ ] Bangun halaman `/orders/$orderId/payment` (`FR-20`): ringkasan tagihan + buka DOKU Checkout dan return page dengan polling status pembayaran hingga masuk `consultation`
-- [ ] Tambah unit test verifikasi signature webhook, idempotensi, payment expiry, dan agregasi SQL saldo ledger
+- [x] Sinkronkan masa berlaku invoice di `src/server/services/doku.ts` dengan aturan `24 jam` (`payment_expired`) dan siapkan mutasi pembuatan invoice untuk order `awaiting_payment` (`FR-19`)
+- [x] Bangun endpoint webhook `/api/payments/webhook/doku` (`AGENTS.md` Rule 6): verifikasi raw request body, drift timestamp `< 300s`, perbandingan HMAC-SHA256 via `crypto.timingSafeEqual`, dan idempoten terhadap redelivery DOKU
+- [x] Pastikan webhook mengupdate `payments.status = 'paid'`, memindahkan order `awaiting_payment` → `consultation` (dana ditahan di escrow), dan menulis `payment_received` ke `ledger_entries` secara atomik dalam `db.transaction`
+- [x] Bangun halaman `/orders/$orderId/payment` (`FR-20`): ringkasan tagihan + buka DOKU Checkout dan return page dengan polling status pembayaran hingga masuk `consultation`
+- [x] Tambah unit test verifikasi signature webhook, idempotensi, payment expiry, dan agregasi SQL saldo ledger
 
 ---
 

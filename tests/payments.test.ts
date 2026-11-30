@@ -1317,3 +1317,113 @@ describe('Task 4: /orders/$orderId/payment UI, Polling & Non-Nested Route', () =
     ])
   })
 })
+
+describe('Task 5: Cross-Workspace Integration & Ledger Verification', () => {
+  test('OrderTimeline renders 24h awaiting_payment countdown and Designer /orders hub reflects settled escrow', async () => {
+    const { OrderTimeline } = await import(
+      '@/components/orders/order-timeline'
+    )
+    const { getOrdersHubLogic } = await import('@/server/services/orders')
+
+    const futureIso = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString()
+    const detailData = {
+      role: 'client' as const,
+      effectiveStatus: 'awaiting_payment' as const,
+      appliedExpiresAt: BASE_NOW.toISOString(),
+      unreadCount: 0,
+      order: {
+        id: 'ord-1',
+        briefId: 'brief-1',
+        clientId: 'cli-1',
+        clientName: 'Sinta Client',
+        clientAvatarUrl: null,
+        designerId: 'des-1',
+        designerProfileId: 'prof-1',
+        designerName: 'Nadia Studio',
+        designerAvatarUrl: null,
+        designerLastSeenAt: BASE_NOW.toISOString(),
+        status: 'awaiting_payment' as const,
+        declineReason: null,
+        activeOfferId: 'off-1',
+        workStartedAt: null,
+        deadlineAt: null,
+        paymentExpiresAt: futureIso,
+        completedAt: null,
+        revisionsUsed: 0,
+        createdAt: BASE_NOW.toISOString(),
+        updatedAt: BASE_NOW.toISOString(),
+      },
+      brief: {
+        id: 'brief-1',
+        roomCategory: 'living_room' as const,
+        lengthM: 4,
+        widthM: 5,
+        ceilingHeightM: 3,
+        floorAreaM2: 20,
+        roomPhotoKeys: [],
+        signedPhotoUrls: [],
+        sketchKey: null,
+        signedSketchUrl: null,
+        stylePreference: 'Japandi',
+        budgetMin: null,
+        budgetMax: null,
+        constraintsNotes: null,
+        inspirationUrls: [],
+        createdAt: BASE_NOW.toISOString(),
+      },
+      offers: [],
+      activeOffer: null,
+      messagesPreview: [],
+    }
+
+    const timelineHtml = renderPaymentWithProviders(
+      createElement(OrderTimeline, { data: detailData }),
+    )
+    expect(timelineHtml).toContain('Batas waktu pembayaran (24 jam):')
+
+    const designerHub = await getOrdersHubLogic(
+      {
+        id: 'des-1',
+        email: 'designer@example.com',
+        name: 'Nadia Studio',
+        image: null,
+        role: 'designer',
+      },
+      {
+        isDbConfigured: () => true,
+        loadHubSnapshot: async () => ({
+          orders: [
+            {
+              id: 'ord-1',
+              briefId: 'brief-1',
+              status: 'consultation',
+              roomCategory: 'living_room',
+              counterpartyUserId: 'cli-1',
+              counterpartyName: 'Sinta Client',
+              counterpartyAvatarUrl: null,
+              designerProfileId: 'prof-1',
+              offeredPrice: 4_500_000,
+              offeredDurationDays: 14,
+              unreadCount: 0,
+              activeOfferId: 'off-1',
+              activeOfferStatus: 'accepted',
+              activeOfferExpiresAt: futureIso,
+              deadlineAt: null,
+              paymentExpiresAt: futureIso,
+              createdAt: BASE_NOW,
+              updatedAt: BASE_NOW,
+            },
+          ],
+          ledgerEntries: [
+            { entryType: 'payment_received', amount: 4_500_000 },
+          ],
+        }),
+        now: () => BASE_NOW,
+      },
+    )
+
+    expect(designerHub.ledger?.inEscrowBalance).toBe(4_500_000)
+    expect(designerHub.ledger?.availableBalance).toBe(0)
+    expect(designerHub.items[0]?.status).toBe('consultation')
+  })
+})

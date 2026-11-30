@@ -3,7 +3,7 @@ import {
   ClockIcon,
   MessageSquareIcon,
 } from 'lucide-react'
-import { formatCountdownLabel } from '@/lib/schema/orders'
+import { formatCountdownLabel, getPaymentExpiryAt } from '@/lib/schema/orders'
 import type { OrderDetailData } from '@/lib/schema/orders'
 import type { OrderStatus } from '@/lib/schema/domain'
 import { OrderStatusBadge } from '@/components/orders/order-status-badge'
@@ -102,6 +102,12 @@ function resolveHeaderCountdown(data: OrderDetailData): string | null {
   if (data.effectiveStatus === 'offered' && data.activeOffer) {
     const label = formatCountdownLabel(data.activeOffer.expiresAt)
     return label ? `Masa berlaku penawaran (24 jam): ${label}` : null
+  }
+  if (data.effectiveStatus === 'awaiting_payment') {
+    const target =
+      data.order.paymentExpiresAt ?? getPaymentExpiryAt(data.order.updatedAt)
+    const label = formatCountdownLabel(target)
+    return label ? `Batas waktu pembayaran (24 jam): ${label}` : null
   }
   if (
     (data.effectiveStatus === 'in_progress' ||
