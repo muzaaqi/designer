@@ -1230,7 +1230,11 @@ describe('Task 5: /orders/$orderId Integrated Chat Workspace', () => {
 
     expect(closedHtml).toContain('denah-awal.pdf')
     expect(closedHtml).toContain('Percakapan ditutup')
-    expect(closedHtml).not.toContain('<textarea')
+    const closedChatSection = closedHtml.slice(
+      closedHtml.indexOf('id="order-chat"'),
+    )
+    expect(closedChatSection).not.toContain('<textarea')
+    expect(closedHtml).not.toContain('Tulis pesan untuk pesanan ini')
   })
 })
 

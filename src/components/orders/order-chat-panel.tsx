@@ -38,6 +38,7 @@ export interface OrderChatPanelProps {
   unreadCount: number
   messagesPreview: readonly OrderMessagePreview[]
   onUnreadCountChange?: (count: number) => void
+  onRevisionNoteReceived?: () => void
 }
 
 function getConnectionStatusMeta(
@@ -68,6 +69,7 @@ export function OrderChatPanel({
   unreadCount: initialUnreadCount,
   messagesPreview,
   onUnreadCountChange,
+  onRevisionNoteReceived,
 }: OrderChatPanelProps) {
   const {
     messages,
@@ -91,6 +93,7 @@ export function OrderChatPanel({
     initialUnreadCount,
     initialMessages: messagesPreview,
     onUnreadCountChange,
+    onRevisionNoteReceived,
   })
 
   const messageEndRef = useRef<HTMLDivElement | null>(null)

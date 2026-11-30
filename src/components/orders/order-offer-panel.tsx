@@ -478,6 +478,14 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
             </div>
           )}
 
+          {status === 'consultation' && (
+            <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+              {isDesigner
+                ? 'Dana klien sudah masuk escrow. Lanjutkan koordinasi melalui Chat dan mulai pengerjaan melalui panel Hasil Desain & Persetujuan.'
+                : 'Dana Anda aman di escrow. Diskusikan detail awal lewat Chat sambil menunggu desainer memulai pengerjaan di panel Hasil Desain & Persetujuan.'}
+            </p>
+          )}
+
           {canClientCancel && (
             <div className="flex justify-end border-t border-border pt-3">
               <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>

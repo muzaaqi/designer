@@ -9,6 +9,9 @@ import { getRouter } from '@/router'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { OrderDeliveriesPanel } from '@/components/orders/order-deliveries-panel'
 import { OrderReviewPanel } from '@/components/orders/order-review-panel'
+import { OrderDetailView } from '@/components/orders/order-detail-view'
+import { getExploreDesignersLogic } from '@/server/services/explore'
+import { getPublicDesignerProfileLogic } from '@/server/services/profile'
 import {
   approveOrderDesignInputSchema,
   computeOrderDeadline,
@@ -1517,6 +1520,168 @@ describe('Task 4: Delivery Workspace UI & Verified Review Panel', () => {
     expect(reviewedHtml).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
   })
 })
+
+describe('Task 5: Workspace Integration (/orders/$orderId) & Cross-Surface Review Reflection', () => {
+  const clientUser = makeSessionUser({ id: 'cli-1', role: 'client' })
+  const designerUser = makeSessionUser({ id: 'des-1', role: 'designer' })
+
+  it('mounts OrderDeliveriesPanel and OrderReviewPanel inside OrderDetailView without breaking max-w-4xl layout or existing panels', () => {
+    const consultationHtml = renderDeliveriesWithRouter(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: designerUser,
+        data: makeOrderDetailFixture({
+          role: 'designer',
+          status: 'consultation',
+        }),
+      }),
+    )
+    expect(consultationHtml).toContain('max-w-4xl')
+    expect(consultationHtml).not.toContain('data-slot="bottom-nav"')
+    expect(consultationHtml).toContain('Hasil Desain &amp; Persetujuan')
+    expect(consultationHtml).toContain('Mulai Kerjakan')
+    expect(consultationHtml).toContain('Brief Card Ruangan')
+    expect(consultationHtml).toContain('id="order-chat"')
+
+    const completedHtml = renderDeliveriesWithRouter(
+      createElement(OrderDetailView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        data: makeOrderDetailFixture({
+          role: 'client',
+          status: 'completed',
+          deliveries: [
+            {
+              id: 'del-2',
+              orderId: 'ord-1',
+              versionNumber: 2,
+              versionLabel: 'Final',
+              previewKeys: [
+                'orders/ord-1/delivery_preview/des-1/22222222-final.webp',
+              ],
+              signedPreviewUrls: [
+                'https://signed.example.com/orders/ord-1/delivery_preview/des-1/22222222-final.webp',
+              ],
+              finalFileKeys: [
+                'orders/ord-1/delivery_final/des-1/22222222-final.zip',
+              ],
+              signedFinalUrls: [
+                'https://signed.example.com/orders/ord-1/delivery_final/des-1/22222222-final.zip',
+              ],
+              designerNotes: 'Paket gambar kerja lengkap.',
+              isFinalApproved: true,
+              createdAt: '2026-11-30T10:00:00.000Z',
+            },
+          ],
+          review: null,
+        }),
+      }),
+    )
+    expect(completedHtml).toContain('Disetujui sebagai Final')
+    expect(completedHtml).toContain(
+      'https://signed.example.com/orders/ord-1/delivery_final/des-1/22222222-final.zip',
+    )
+    expect(completedHtml).toContain('Ulasan &amp; Rating Pesanan')
+    expect(completedHtml).toContain('Kirim Ulasan')
+  })
+
+  it('propagates submitted completed-order reviews into getPublicDesignerProfileLogic and getExploreDesignersLogic (FR-18b)', async () => {
+    const { store, deps } = createFakeDeliveryEnv({ status: 'completed' })
+    store.order.completedAt = new Date('2026-11-30T11:00:00.000Z')
+
+    await submitOrderReviewLogic(
+      clientUser,
+      {
+        orderId: 'ord-1',
+        rating: 5,
+        comment: 'Detail pencahayaan sangat hangat dan fungsional.',
+      },
+      deps,
+    )
+
+    const designerReviews = store.reviews.filter(
+      (r) => r.designerId === 'des-1',
+    )
+    const publicProfile = await getPublicDesignerProfileLogic(
+      'prof-1',
+      clientUser,
+      {
+        isDbConfigured: () => true,
+        findPublicDesigner: async () => ({
+          id: 'prof-1',
+          userId: 'des-1',
+          name: 'Arunika Studio',
+          avatarUrl: null,
+          bio: 'Desainer ruang tinggal minimalis.',
+          city: 'Jakarta',
+          styles: ['Japandi'],
+          roomTypes: ['living_room'],
+          startingPrice: 3_500_000,
+          isAvailable: true,
+          lastSeenAt: '2026-11-30T12:00:00.000Z',
+        }),
+        findPortfolioByDesignerId: async () => [],
+        findReviewsByDesignerUserId: async () =>
+          designerReviews.map((r) => ({
+            id: r.id,
+            orderId: r.orderId,
+            rating: r.rating,
+            comment: r.comment,
+            clientName: 'Dina',
+            clientAvatarUrl: null,
+            roomCategory: 'living_room',
+            createdAt: r.createdAt.toISOString(),
+          })),
+        findClientFavoriteIds: async () => new Set<string>(),
+      },
+    )
+
+    expect(publicProfile?.averageRating).toBe(5)
+    expect(publicProfile?.reviewCount).toBe(1)
+    expect(publicProfile?.reviews[0]?.comment).toBe(
+      'Detail pencahayaan sangat hangat dan fungsional.',
+    )
+
+    const exploreCards = await getExploreDesignersLogic(
+      {},
+      {
+        isDbConfigured: () => true,
+        loadSnapshot: async () => ({
+          designers: [
+            {
+              id: 'prof-1',
+              userId: 'des-1',
+              name: 'Arunika Studio',
+              avatarUrl: null,
+              bio: 'Desainer ruang tinggal minimalis.',
+              city: 'Jakarta',
+              startingPrice: 3_500_000,
+              styles: ['Japandi'],
+              roomTypes: ['living_room'],
+              lastSeenAt: new Date('2026-11-30T12:00:00.000Z'),
+            },
+          ],
+          portfolioItems: [],
+          reviewStats: [
+            {
+              designerUserId: 'des-1',
+              reviewCount: designerReviews.length,
+              averageRating:
+                designerReviews.reduce((sum, item) => sum + item.rating, 0) /
+                designerReviews.length,
+            },
+          ],
+          favoritePortfolioIds: [],
+        }),
+      },
+    )
+
+    expect(exploreCards).toHaveLength(1)
+    expect(exploreCards[0]?.averageRating).toBe(5)
+    expect(exploreCards[0]?.reviewCount).toBe(1)
+  })
+})
+
 
 
 

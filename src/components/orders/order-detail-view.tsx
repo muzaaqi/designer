@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { ArrowLeftIcon, ClipboardListIcon } from 'lucide-react'
 import type { SessionUser } from '@/lib/schema/auth'
@@ -6,7 +7,9 @@ import type { OrderDetailData } from '@/lib/schema/orders'
 import { AppShell } from '@/components/layout/app-shell'
 import { OrderBriefCard } from '@/components/orders/order-brief-card'
 import { OrderChatPanel } from '@/components/orders/order-chat-panel'
+import { OrderDeliveriesPanel } from '@/components/orders/order-deliveries-panel'
 import { OrderOfferPanel } from '@/components/orders/order-offer-panel'
+import { OrderReviewPanel } from '@/components/orders/order-review-panel'
 import { OrderTimeline } from '@/components/orders/order-timeline'
 import { buttonVariants } from '@/components/ui/button'
 import {
@@ -31,6 +34,7 @@ export function OrderDetailView({
   data,
 }: OrderDetailViewProps) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [liveUnreadCount, setLiveUnreadCount] = useState(data?.unreadCount ?? 0)
 
   useEffect(() => {
@@ -85,6 +89,17 @@ export function OrderDetailView({
     )
   }
 
+  const handleWorkspaceRefresh = async (options?: {
+    invalidateChat?: boolean
+  }) => {
+    if (options?.invalidateChat) {
+      await queryClient.invalidateQueries({
+        queryKey: ['order-chat', data.order.id],
+      })
+    }
+    await router.invalidate()
+  }
+
   return (
     <AppShell user={viewer} pathname={`/orders/${orderId}`} maxWidth="focused">
       <div className="flex flex-col gap-6">
@@ -102,6 +117,19 @@ export function OrderDetailView({
         <OrderTimeline
           data={data}
           unreadCountOverride={liveUnreadCount}
+        />
+
+        <OrderDeliveriesPanel
+          data={data}
+          onActionSuccess={handleWorkspaceRefresh}
+        />
+
+        <OrderReviewPanel
+          orderId={data.order.id}
+          status={data.effectiveStatus}
+          isDesigner={data.role === 'designer'}
+          review={data.review ?? null}
+          onReviewSubmitted={() => handleWorkspaceRefresh()}
         />
 
         <OrderOfferPanel
@@ -126,6 +154,9 @@ export function OrderDetailView({
           unreadCount={data.unreadCount}
           messagesPreview={data.messagesPreview}
           onUnreadCountChange={setLiveUnreadCount}
+          onRevisionNoteReceived={() => {
+            void router.invalidate()
+          }}
         />
       </div>
     </AppShell>

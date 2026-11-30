@@ -111,12 +111,12 @@
 
 ## Fase 9 — Pengiriman Hasil, Revisi, Approval & Ulasan
 
-- [ ] Implementasikan aksi **Mulai Kerjakan** (`consultation` → `in_progress`, menghitung `deadlineAt` dari `workStartedAt` + `durationDays`, `FR-15`)
-- [ ] Implementasikan unggah versi desain oleh Designer (`v1`, `v2`, `Final`) ke R2: preview WebP + file final resolusi penuh/ZIP/PDF (`FR-16`)
-- [ ] Implementasikan aksi Client pada `delivered`: **Minta Revisi** (catatan wajib tersimpan sebagai `revision_note` + counter revisi, `FR-16`–`FR-17`) dan **Setujui Desain** (selalu tersedia sekalipun batas revisi tercapai)
-- [ ] Dalam `db.transaction` saat approval: ubah order menjadi `completed`, tulis entri `escrow_release` di `ledger_entries`, dan buka akses unduh permanen file final asli via presigned GET URL (`FR-18`)
-- [ ] Implementasikan form & tampilan **Ulasan & Rating** (1–5 bintang + komentar, maksimal 1 per order `completed`, `FR-18b`) serta tampilannya di `/orders/$orderId`, `/profile`, `/designers/$designerId`, dan `/explore`
-- [ ] Tambah unit test approval atomik + `escrow_release`, penguncian file final sebelum `completed`, kuota revisi, dan validasi review
+- [x] Implementasikan aksi **Mulai Kerjakan** (`consultation` → `in_progress`, menghitung `deadlineAt` dari `workStartedAt` + `durationDays`, `FR-15`)
+- [x] Implementasikan unggah versi desain oleh Designer (`v1`, `v2`, `Final`) ke R2: preview WebP + file final resolusi penuh/ZIP/PDF (`FR-16`)
+- [x] Implementasikan aksi Client pada `delivered`: **Minta Revisi** (catatan wajib tersimpan sebagai `revision_note` + counter revisi, `FR-16`–`FR-17`) dan **Setujui Desain** (selalu tersedia sekalipun batas revisi tercapai)
+- [x] Dalam `db.transaction` saat approval: ubah order menjadi `completed`, tulis entri `escrow_release` di `ledger_entries`, dan buka akses unduh permanen file final asli via presigned GET URL (`FR-18`)
+- [x] Implementasikan form & tampilan **Ulasan & Rating** (1–5 bintang + komentar, maksimal 1 per order `completed`, `FR-18b`) serta tampilannya di `/orders/$orderId`, `/profile`, `/designers/$designerId`, dan `/explore`
+- [x] Tambah unit test approval atomik + `escrow_release`, penguncian file final sebelum `completed`, kuota revisi, dan validasi review
 
 ---
 
