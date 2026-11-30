@@ -1,0 +1,160 @@
+import { RulerIcon } from 'lucide-react'
+import { ROOM_CATEGORIES } from '@/lib/schema/domain'
+import type { RoomCategory } from '@/lib/schema/domain'
+import {
+  calculateFloorAreaM2,
+  formatFloorAreaLabel,
+  formatMetersLabel,
+} from '@/lib/schema/brief'
+import { getRoomCategoryLabel } from '@/lib/schema/profile'
+import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+
+export interface BriefStepRoomProps {
+  roomCategory: RoomCategory
+  lengthM: number
+  widthM: number
+  ceilingHeightM: number
+  onChangeRoomCategory: (category: RoomCategory) => void
+  onChangeDimension: (
+    field: 'lengthM' | 'widthM' | 'ceilingHeightM',
+    value: number,
+  ) => void
+}
+
+const SELECT_CLASS_NAME =
+  'flex h-9 w-full rounded-md border border-input bg-popover px-3 py-1 text-base text-popover-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm'
+
+function parseDimensionValue(raw: string): number {
+  const cleaned = raw.trim()
+  if (!cleaned) return 0
+  const parsed = Number(cleaned)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+}
+
+/** Step 1: Captures room category and physical dimensions (m) with live floor area (`m²`). */
+export function BriefStepRoom({
+  roomCategory,
+  lengthM,
+  widthM,
+  ceilingHeightM,
+  onChangeRoomCategory,
+  onChangeDimension,
+}: BriefStepRoomProps) {
+  const floorAreaM2 = calculateFloorAreaM2(lengthM, widthM)
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="brief-room-category">Kategori Ruangan</Label>
+        <select
+          id="brief-room-category"
+          name="roomCategory"
+          value={roomCategory}
+          onChange={(event) =>
+            onChangeRoomCategory(event.target.value as RoomCategory)
+          }
+          className={SELECT_CLASS_NAME}
+        >
+          {ROOM_CATEGORIES.map((room) => (
+            <option
+              key={room}
+              value={room}
+              className="bg-popover text-popover-foreground"
+            >
+              {getRoomCategoryLabel(room)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="brief-length-m">Panjang (m)</Label>
+          <Input
+            id="brief-length-m"
+            name="lengthM"
+            type="number"
+            step="0.1"
+            min="0.5"
+            max="100"
+            value={lengthM > 0 ? String(lengthM) : ''}
+            onChange={(event) =>
+              onChangeDimension(
+                'lengthM',
+                parseDimensionValue(event.target.value),
+              )
+            }
+            placeholder="Contoh: 3.5"
+            required
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="brief-width-m">Lebar (m)</Label>
+          <Input
+            id="brief-width-m"
+            name="widthM"
+            type="number"
+            step="0.1"
+            min="0.5"
+            max="100"
+            value={widthM > 0 ? String(widthM) : ''}
+            onChange={(event) =>
+              onChangeDimension(
+                'widthM',
+                parseDimensionValue(event.target.value),
+              )
+            }
+            placeholder="Contoh: 4.2"
+            required
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="brief-ceiling-m">Tinggi Plafon (m)</Label>
+          <Input
+            id="brief-ceiling-m"
+            name="ceilingHeightM"
+            type="number"
+            step="0.1"
+            min="1.5"
+            max="20"
+            value={ceilingHeightM > 0 ? String(ceilingHeightM) : ''}
+            onChange={(event) =>
+              onChangeDimension(
+                'ceilingHeightM',
+                parseDimensionValue(event.target.value),
+              )
+            }
+            placeholder="Contoh: 3.0"
+            required
+          />
+        </div>
+      </div>
+
+      <Card size="sm" tone="beige">
+        <CardContent>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <RulerIcon className="size-4 shrink-0" />
+              <div className="flex flex-col">
+                <span className="text-xs font-medium">
+                  Luas Lantai Otomatis
+                </span>
+                <span className="text-xs opacity-80 tabular-nums">
+                  {formatMetersLabel(lengthM)} × {formatMetersLabel(widthM)} (plafon{' '}
+                  {formatMetersLabel(ceilingHeightM)})
+                </span>
+              </div>
+            </div>
+            <span className="text-xl font-semibold tabular-nums">
+              {formatFloorAreaLabel(floorAreaM2)}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

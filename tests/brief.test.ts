@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { RouterContextProvider } from '@tanstack/react-router'
+import { getRouter } from '@/router'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { SessionUser } from '@/lib/schema/auth'
 import { buildScopedR2ObjectKey } from '@/lib/schema/media'
 import {
@@ -400,4 +405,213 @@ describe('Task 2: Brief Service, Ownership & Transaction Invariants', () => {
     ])
   })
 })
+
+function renderBriefWithRouter(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(
+    createElement(RouterContextProvider, {
+      router: getRouter(),
+      children: createElement(TooltipProvider, {
+        children: node,
+      }),
+    }),
+  )
+}
+
+describe('Task 3: Spatial Brief Builder UI, Form Steps & Resilience Boundaries', () => {
+  const clientUser: SessionUser = {
+    id: 'cli-1',
+    name: 'Sinta Client',
+    email: 'sinta@example.com',
+    image: null,
+    role: 'client',
+  }
+
+  const targetDesigner = {
+    id: 'des-profile-1',
+    userId: 'des-user-1',
+    name: 'Nadia Kusuma Studio',
+    avatarUrl: null,
+    city: 'Bandung',
+    styles: ['Japandi', 'Warm Minimalist'],
+    roomTypes: ['bedroom' as const, 'living_room' as const],
+    lastSeenAt: null,
+  }
+
+  const favoriteOption = {
+    id: 'fav-1',
+    title: 'Kamar Tidur Kayu Hangat',
+    imageUrl: 'https://cdn.example.com/fav-1.webp',
+    category: 'bedroom' as const,
+    designerName: 'Nadia Kusuma Studio',
+  }
+
+  test('renders BriefBuilderView Step 1 inside max-w-4xl without BottomNavigation or designer price, plus clean Not Found state', async () => {
+    const { BriefBuilderView } = await import(
+      '@/components/brief/brief-builder-view'
+    )
+
+    const html = renderBriefWithRouter(
+      createElement(BriefBuilderView, {
+        designerId: 'des-profile-1',
+        viewer: clientUser,
+        data: {
+          designer: targetDesigner,
+          savedFavorites: [favoriteOption],
+        },
+      }),
+    )
+
+    expect(html).toContain('max-w-4xl')
+    expect(html).not.toContain('aria-label="Navigasi utama"')
+    expect(html).toContain('Nadia Kusuma Studio')
+    expect(html).toContain('Bandung')
+    expect(html).not.toContain('Mulai dari Rp')
+    expect(html).toContain('Ruangan &amp; Ukuran')
+    expect(html).toContain('Foto &amp; Sketsa')
+    expect(html).toContain('Preferensi &amp; Kirim')
+    expect(html).toContain('Kamar Tidur')
+    expect(html).toContain('Panjang (m)')
+    expect(html).toContain('Lebar (m)')
+    expect(html).toContain('Tinggi Plafon (m)')
+    expect(html).toContain('Luas Lantai')
+    expect(html).toContain('tabular-nums')
+
+    const missingHtml = renderBriefWithRouter(
+      createElement(BriefBuilderView, {
+        designerId: 'missing-des',
+        viewer: clientUser,
+        data: {
+          designer: null,
+          savedFavorites: [],
+        },
+      }),
+    )
+    expect(missingHtml).toContain('Desainer tidak ditemukan')
+    expect(missingHtml).toContain('/explore')
+  })
+
+  test('renders BriefStepMedia without overlaid buttons on uploaded photos', async () => {
+    const { BriefStepMedia } = await import(
+      '@/components/brief/brief-step-media'
+    )
+
+    const html = renderBriefWithRouter(
+      createElement(BriefStepMedia, {
+        roomPhotoKeys: ['briefs/cli-1/uuid-1.webp', 'briefs/cli-1/uuid-2.webp'],
+        sketchKey: 'briefs/cli-1/uuid-3.pdf',
+        mediaMeta: {
+          'briefs/cli-1/uuid-1.webp': {
+            objectKey: 'briefs/cli-1/uuid-1.webp',
+            fileName: 'foto-1.webp',
+            previewUrl: 'https://cdn.example.com/foto-1.webp',
+            isImage: true,
+          },
+          'briefs/cli-1/uuid-2.webp': {
+            objectKey: 'briefs/cli-1/uuid-2.webp',
+            fileName: 'foto-2.webp',
+            previewUrl: 'https://cdn.example.com/foto-2.webp',
+            isImage: true,
+          },
+          'briefs/cli-1/uuid-3.pdf': {
+            objectKey: 'briefs/cli-1/uuid-3.pdf',
+            fileName: 'denah-lantai.pdf',
+            previewUrl: null,
+            isImage: false,
+          },
+        },
+        isUploadingPhotos: false,
+        isUploadingSketch: false,
+        onUploadPhotos: async () => {},
+        onRemovePhoto: () => {},
+        onUploadSketch: async () => {},
+        onRemoveSketch: () => {},
+      }),
+    )
+
+    expect(html).toContain('minimal 2 foto')
+    expect(html).toContain('foto-1.webp')
+    expect(html).toContain('denah-lantai.pdf')
+    expect(html).toContain('Hapus Foto')
+    expect(html).toContain('Hapus Sketsa')
+
+    const aspectBlocks =
+      html.match(/<div[^>]*data-slot="aspect-ratio"[^>]*>[\s\S]*?<\/div>/g) ?? []
+    expect(aspectBlocks.length).toBe(2)
+    for (const block of aspectBlocks) {
+      expect(block).not.toContain('<button')
+      expect(block).not.toContain('data-slot="badge"')
+    }
+  })
+
+  test('renders BriefStepPreferences, Saved Favorites picker, and BriefCardPreview without designer pricing', async () => {
+    const { BriefStepPreferences } = await import(
+      '@/components/brief/brief-step-preferences'
+    )
+    const { BriefCardPreview } = await import(
+      '@/components/brief/brief-card-preview'
+    )
+
+    const values = makeValidFormValues({
+      budgetMin: 2_000_000,
+      budgetMax: 5_000_000,
+      constraintsNotes: 'Ada pilar struktural di tengah ruangan',
+      inspirationUrls: [favoriteOption.imageUrl],
+    })
+
+    const prefsHtml = renderBriefWithRouter(
+      createElement(BriefStepPreferences, {
+        values,
+        savedFavorites: [favoriteOption],
+        onChangeStylePreference: () => {},
+        onChangeBudgetMin: () => {},
+        onChangeBudgetMax: () => {},
+        onChangeConstraintsNotes: () => {},
+        onToggleInspirationUrl: () => {},
+      }),
+    )
+
+    expect(prefsHtml).toContain('Gaya Desain')
+    expect(prefsHtml).toContain('Rentang Anggaran')
+    expect(prefsHtml).toContain('Harga penawaran final')
+    expect(prefsHtml).toContain('Kamar Tidur Kayu Hangat')
+    expect(prefsHtml).toContain('Dipilih untuk Brief')
+
+    const previewHtml = renderBriefWithRouter(
+      createElement(BriefCardPreview, {
+        designerName: 'Nadia Kusuma Studio',
+        values,
+      }),
+    )
+
+    expect(previewHtml).toContain('Ringkasan Brief Card')
+    expect(previewHtml).toContain('Kamar Tidur')
+    expect(previewHtml).toContain('14.7 m²')
+    expect(previewHtml).toContain('2 foto ruangan')
+    expect(previewHtml).toContain('Japandi')
+    expect(previewHtml).toContain('Rp 2.000.000')
+    expect(previewHtml).not.toContain('Mulai dari Rp')
+  })
+
+  test('renders BriefSkeleton and BriefErrorBoundary inside max-w-4xl cleanly', async () => {
+    const { BriefSkeleton } = await import(
+      '@/components/brief/brief-skeleton'
+    )
+    const { BriefErrorBoundary } = await import(
+      '@/components/brief/brief-error-boundary'
+    )
+
+    const skeletonHtml = renderBriefWithRouter(createElement(BriefSkeleton))
+    expect(skeletonHtml).toContain('max-w-4xl')
+    expect(skeletonHtml).toContain('data-slot="skeleton"')
+
+    const errorHtml = renderBriefWithRouter(
+      createElement(BriefErrorBoundary, {
+        error: new Error('Gagal memuat formulir brief'),
+      }),
+    )
+    expect(errorHtml).toContain('max-w-4xl')
+    expect(errorHtml).toContain('Coba Lagi')
+  })
+})
+
 
