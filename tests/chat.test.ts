@@ -177,3 +177,342 @@ describe('Task 1: Isomorphic Chat Schemas, WS Protocol & R2 Key Guard', () => {
     expect(afterBroadcast).toHaveLength(1)
   })
 })
+
+describe('Task 2: Chat Domain Service, Presence, Read Receipts & Multi-Tab Hub', () => {
+  const clientUser = {
+    id: 'cli-1',
+    name: 'Sinta Client',
+    email: 'sinta@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+  const designerUser = {
+    id: 'des-1',
+    name: 'Nadia Studio',
+    email: 'nadia@example.com',
+    image: null,
+    role: 'designer' as const,
+  }
+  const outsiderUser = {
+    id: 'usr-other',
+    name: 'Orang Luar',
+    email: 'outsider@example.com',
+    image: null,
+    role: 'client' as const,
+  }
+  const baseNow = new Date('2026-11-30T10:00:00.000Z')
+
+  const baseOrderRecord = (overrides?: Partial<{
+    status: 'applied' | 'offered' | 'consultation' | 'completed' | 'cancelled'
+    createdAt: Date
+    updatedAt: Date
+    paymentExpiresAt: Date | null
+    activeOfferExpiresAt: Date | null
+  }>) => ({
+    id: 'ord-1',
+    clientId: 'cli-1',
+    clientName: 'Sinta Client',
+    designerId: 'des-1',
+    designerName: 'Nadia Studio',
+    designerLastSeenAt: new Date('2026-11-30T09:58:00.000Z'),
+    status: overrides?.status ?? ('consultation' as const),
+    paymentExpiresAt: overrides?.paymentExpiresAt ?? null,
+    activeOfferExpiresAt: overrides?.activeOfferExpiresAt ?? null,
+    createdAt: overrides?.createdAt ?? new Date('2026-11-30T08:00:00.000Z'),
+    updatedAt: overrides?.updatedAt ?? new Date('2026-11-30T09:00:00.000Z'),
+  })
+
+  test('authorizeOrderChatParticipantLogic rejects unauthenticated and outsider callers', async () => {
+    const { authorizeOrderChatParticipantLogic } = await import(
+      '@/server/services/chat'
+    )
+
+    await expect(
+      authorizeOrderChatParticipantLogic(null, 'ord-1', {
+        isDbConfigured: () => true,
+        loadOrderParticipant: async () => baseOrderRecord(),
+      }),
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED', statusCode: 401 })
+
+    await expect(
+      authorizeOrderChatParticipantLogic(outsiderUser, 'ord-1', {
+        isDbConfigured: () => true,
+        loadOrderParticipant: async () => baseOrderRecord(),
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    const authorized = await authorizeOrderChatParticipantLogic(
+      clientUser,
+      'ord-1',
+      {
+        isDbConfigured: () => true,
+        loadOrderParticipant: async () => baseOrderRecord(),
+        now: () => baseNow,
+      },
+    )
+    expect(authorized.counterpartyUserId).toBe('des-1')
+    expect(authorized.viewerRole).toBe('client')
+  })
+
+  test('persistOrderChatMessageLogic saves messages, refreshes designer lastSeenAt, enforces R2 prefix guard, and blocks terminal orders', async () => {
+    const { persistOrderChatMessageLogic } = await import(
+      '@/server/services/chat'
+    )
+    const { createChatRoomHub } = await import('@/server/ws/chat-room-hub')
+
+    const hub = createChatRoomHub()
+    const receivedFrames: string[] = []
+    hub.join('ord-1', 'cli-1', {
+      id: 'peer-cli',
+      sendText: (payload) => {
+        receivedFrames.push(payload)
+      },
+    })
+
+    let touchedDesignerId: string | null = null
+
+    const sentText = await persistOrderChatMessageLogic(
+      designerUser,
+      {
+        orderId: 'ord-1',
+        clientMessageId: 'tmp-d1',
+        messageType: 'text',
+        content: 'Halo Sinta, revisi layout siap didiskusikan.',
+      },
+      {
+        isDbConfigured: () => true,
+        loadOrderParticipant: async () => baseOrderRecord(),
+        insertMessage: async (row) => ({
+          id: 'msg-1',
+          orderId: row.orderId,
+          senderId: row.senderId,
+          messageType: row.messageType,
+          content: row.content,
+          attachmentKey: row.attachmentKey,
+          attachmentName: row.attachmentName,
+          attachmentMime: row.attachmentMime,
+          attachmentSize: row.attachmentSize,
+          readAt: null,
+          createdAt: baseNow,
+        }),
+        touchDesignerLastSeen: async (designerId) => {
+          touchedDesignerId = designerId
+        },
+        roomHub: hub,
+        isR2Configured: () => false,
+        now: () => baseNow,
+      },
+    )
+
+    expect(sentText.id).toBe('msg-1')
+    expect(sentText.clientMessageId).toBe('tmp-d1')
+    expect(touchedDesignerId as unknown as string).toBe('des-1')
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    expect(
+      readFileSync(
+        resolve(process.cwd(), 'src/server/services/chat.ts'),
+        'utf8',
+      ),
+    ).not.toContain('.update(orders)')
+    expect(receivedFrames).toHaveLength(1)
+    expect(JSON.parse(receivedFrames[0] ?? '{}')).toMatchObject({
+      type: 'message_new',
+      message: { id: 'msg-1', senderId: 'des-1' },
+    })
+
+    // Cross-order R2 key injection -> 403 FORBIDDEN (Review Focus #1)
+    await expect(
+      persistOrderChatMessageLogic(
+        clientUser,
+        {
+          orderId: 'ord-1',
+          messageType: 'file',
+          content: 'Denah lain',
+          attachmentKey: 'orders/ord-999/chat_file/cli-1/rahasia.pdf',
+          attachmentName: 'rahasia.pdf',
+          attachmentMime: 'application/pdf',
+          attachmentSize: 2048,
+        },
+        {
+          isDbConfigured: () => true,
+          loadOrderParticipant: async () => baseOrderRecord(),
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    // Locked delivery_final smuggling -> 403 FORBIDDEN (Review Focus #1)
+    await expect(
+      persistOrderChatMessageLogic(
+        clientUser,
+        {
+          orderId: 'ord-1',
+          messageType: 'file',
+          content: 'Curi master final',
+          attachmentKey: 'orders/ord-1/delivery_final/des-1/master.zip',
+          attachmentName: 'master.zip',
+          attachmentMime: 'application/zip',
+          attachmentSize: 4096,
+        },
+        {
+          isDbConfigured: () => true,
+          loadOrderParticipant: async () => baseOrderRecord(),
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    // Terminal orders lock new messages cleanly
+    await expect(
+      persistOrderChatMessageLogic(
+        clientUser,
+        {
+          orderId: 'ord-1',
+          messageType: 'text',
+          content: 'Masih bisa kirim?',
+        },
+        {
+          isDbConfigured: () => true,
+          loadOrderParticipant: async () =>
+            baseOrderRecord({ status: 'completed' }),
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+  })
+
+  test('getOrderChatMessagesLogic degrades safely when R2 is unconfigured and markOrderChatReadLogic updates counterparty messages only', async () => {
+    const { getOrderChatMessagesLogic, markOrderChatReadLogic } = await import(
+      '@/server/services/chat'
+    )
+    const { createChatRoomHub } = await import('@/server/ws/chat-room-hub')
+
+    const hub = createChatRoomHub()
+    const broadcasts: string[] = []
+    const broadcastsTab2: string[] = []
+    hub.join('ord-1', 'des-1', {
+      id: 'peer-des-1',
+      sendText: (payload) => {
+        broadcasts.push(payload)
+      },
+    })
+    hub.join('ord-1', 'des-1', {
+      id: 'peer-des-2',
+      sendText: (payload) => {
+        broadcastsTab2.push(payload)
+      },
+    })
+
+    // Multi-tab leave check (Review Focus #3)
+    expect(hub.leave('ord-1', 'des-1', 'peer-des-1')).toEqual({
+      isLastUserConnection: false,
+    })
+    expect(hub.isUserOnlineInRoom('ord-1', 'des-1')).toBe(true)
+
+    const snapshotNoR2 = await getOrderChatMessagesLogic(
+      clientUser,
+      { orderId: 'ord-1' },
+      {
+        isDbConfigured: () => true,
+        loadOrderParticipant: async () => baseOrderRecord(),
+        loadMessages: async () => [
+          {
+            id: 'msg-img',
+            orderId: 'ord-1',
+            senderId: 'des-1',
+            messageType: 'image',
+            content: 'Konsep moodboard',
+            attachmentKey: 'orders/ord-1/chat_image/des-1/mood.webp',
+            attachmentName: 'mood.webp',
+            attachmentMime: 'image/webp',
+            attachmentSize: 95_000,
+            readAt: null,
+            createdAt: baseNow,
+          },
+          {
+            id: 'msg-file',
+            orderId: 'ord-1',
+            senderId: 'cli-1',
+            messageType: 'file',
+            content: 'PDF ukuran',
+            attachmentKey: 'orders/ord-1/chat_file/cli-1/spec.pdf',
+            attachmentName: 'spec.pdf',
+            attachmentMime: 'application/pdf',
+            attachmentSize: 150_000,
+            readAt: null,
+            createdAt: baseNow,
+          },
+        ],
+        countUnreadMessages: async () => 1,
+        isR2Configured: () => false,
+        signGetUrl: async () => {
+          throw new Error('Should not sign when R2 disabled')
+        },
+        roomHub: hub,
+        now: () => baseNow,
+      },
+    )
+
+    expect(snapshotNoR2.counterpartyOnline).toBe(true)
+    expect(snapshotNoR2.unreadCount).toBe(1)
+    expect(snapshotNoR2.messages[0]?.signedAttachmentUrl).toBeNull()
+    expect(snapshotNoR2.messages[1]?.signedAttachmentUrl).toBeNull()
+
+    // Mark read only marks counterparty messages (senderId !== reader)
+    const messageStore = [
+      { id: 'msg-img', senderId: 'des-1', readAt: null as Date | null },
+      { id: 'msg-own', senderId: 'cli-1', readAt: null as Date | null },
+    ]
+    const receipt = await markOrderChatReadLogic(
+      clientUser,
+      { orderId: 'ord-1' },
+      {
+        isDbConfigured: () => true,
+        loadOrderParticipant: async () => baseOrderRecord(),
+        markUnreadMessagesAsRead: async (_orderId, readerId, now) => {
+          const updatedIds: string[] = []
+          for (const row of messageStore) {
+            if (row.senderId !== readerId && !row.readAt) {
+              row.readAt = now
+              updatedIds.push(row.id)
+            }
+          }
+          return updatedIds
+        },
+        roomHub: hub,
+        now: () => baseNow,
+      },
+    )
+
+    expect(receipt.messageIds).toEqual(['msg-img'])
+    expect(messageStore[0]?.readAt?.toISOString()).toBe(baseNow.toISOString())
+    expect(messageStore[1]?.readAt).toBeNull()
+    expect(broadcasts).toHaveLength(0)
+    expect(
+      broadcastsTab2.some((raw) => raw.includes('"type":"read_receipt"')),
+    ).toBe(true)
+  })
+
+  test('isolates server-only imports in src/server/functions/chat.ts', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const fnSource = readFileSync(
+      resolve(process.cwd(), 'src/server/functions/chat.ts'),
+      'utf8',
+    )
+    const staticImports =
+      fnSource.match(/^import\s+[\s\S]*?from\s+['"][^'"]+['"]/gm) ?? []
+    for (const line of staticImports) {
+      expect(line).not.toContain('@/server/db')
+      expect(line).not.toContain('@/server/env')
+      expect(line).not.toContain('@/server/auth')
+      expect(line).not.toContain('@/server/services/chat')
+      expect(line).not.toContain('drizzle-orm')
+    }
+
+    const chatFns = await import('@/server/functions/chat')
+    expect(Object.keys(chatFns).sort()).toEqual([
+      'getOrderChatMessagesFn',
+      'markOrderChatReadFn',
+      'sendOrderChatMessageFn',
+    ])
+  })
+})
