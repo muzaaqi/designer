@@ -1,9 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import crypto from 'node:crypto'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RouterContextProvider } from '@tanstack/react-router'
 import { describe, expect, test } from 'bun:test'
 import { getTableColumns, getTableName } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/pg-core'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { getRouter } from '@/router'
 import type { SessionUser } from '@/lib/schema/auth'
 import { ledgerEntries, orders, payments } from '@/server/db/schema/index'
 import {
@@ -1141,5 +1147,173 @@ describe('Task 3: Escrow Payment Service, Idempotent Webhook Processor & Webhook
     expect(routeSource).toContain("createFileRoute('/api/payments/webhook/doku')")
     expect(routeSource).toContain('request.text()')
     expect(routeSource).not.toContain('request.json()')
+  })
+})
+
+function renderPaymentWithProviders(
+  node: ReturnType<typeof createElement>,
+): string {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(RouterContextProvider, {
+        router: getRouter(),
+        children: createElement(TooltipProvider, { children: node }),
+      }),
+    ),
+  )
+}
+
+describe('Task 4: /orders/$orderId/payment UI, Polling & Non-Nested Route', () => {
+  test('renders OrderPaymentView for awaiting_payment, consultation, payment_expired, and Not Found inside max-w-4xl without BottomNavigation', async () => {
+    const { OrderPaymentView } = await import(
+      '@/components/orders/order-payment-view'
+    )
+
+    const futureIso = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString()
+    const baseSummary = {
+      orderId: 'ord-1',
+      orderStatus: 'awaiting_payment' as const,
+      effectiveStatus: 'awaiting_payment' as const,
+      designerName: 'Nadia Studio',
+      designerProfileId: 'prof-1',
+      roomCategory: 'living_room' as const,
+      offer: {
+        id: 'off-1',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 4_500_000,
+        durationDays: 14,
+        deliverables: ['Denah 2D', 'Render 3D'],
+        maxRevisions: 2,
+        status: 'accepted' as const,
+        expiresAt: futureIso,
+        createdAt: BASE_NOW.toISOString(),
+      },
+      paymentExpiresAt: futureIso,
+      payment: null,
+      canPay: true,
+      isPaid: false,
+      isExpired: false,
+    }
+
+    const awaitingHtml = renderPaymentWithProviders(
+      createElement(OrderPaymentView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        initialSummary: baseSummary,
+        returnedFromDoku: false,
+      }),
+    )
+    expect(awaitingHtml).toContain('max-w-4xl')
+    expect(awaitingHtml).not.toContain('data-slot="bottom-navigation"')
+    expect(awaitingHtml).toContain('4.500.000')
+    expect(awaitingHtml).toContain('Denah 2D')
+    expect(awaitingHtml).toContain('Bayar via DOKU')
+
+    const paidHtml = renderPaymentWithProviders(
+      createElement(OrderPaymentView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        initialSummary: {
+          ...baseSummary,
+          orderStatus: 'consultation',
+          effectiveStatus: 'consultation',
+          canPay: false,
+          isPaid: true,
+          payment: {
+            id: 'pay-1',
+            invoiceNumber: 'DSNPAID001',
+            amount: 4_500_000,
+            status: 'paid',
+            dokuPaymentUrl: 'https://sandbox.doku.com/checkout-link-v2/p1',
+            paymentMethod: 'QRIS_DOKU',
+            expiresAt: futureIso,
+            paidAt: BASE_NOW.toISOString(),
+            createdAt: BASE_NOW.toISOString(),
+            updatedAt: BASE_NOW.toISOString(),
+          },
+        },
+        returnedFromDoku: true,
+      }),
+    )
+    expect(paidHtml).toContain('Pembayaran Diterima')
+    expect(paidHtml).toContain('/orders/ord-1')
+
+    const expiredHtml = renderPaymentWithProviders(
+      createElement(OrderPaymentView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        initialSummary: {
+          ...baseSummary,
+          orderStatus: 'payment_expired',
+          effectiveStatus: 'payment_expired',
+          canPay: false,
+          isExpired: true,
+        },
+        returnedFromDoku: false,
+      }),
+    )
+    expect(expiredHtml).toContain('Waktu Bayar Habis')
+    expect(expiredHtml).not.toContain('Bayar via DOKU')
+
+    const notFoundHtml = renderPaymentWithProviders(
+      createElement(OrderPaymentView, {
+        orderId: 'ord-1',
+        viewer: clientUser,
+        initialSummary: null,
+        returnedFromDoku: false,
+      }),
+    )
+    expect(notFoundHtml).toContain('Tagihan tidak ditemukan')
+  })
+
+  test('renders OrderPaymentSkeleton and OrderPaymentErrorBoundary cleanly and matches non-nested /orders/$orderId/payment route', async () => {
+    const { OrderPaymentSkeleton } = await import(
+      '@/components/orders/order-payment-skeleton'
+    )
+    const { OrderPaymentErrorBoundary } = await import(
+      '@/components/orders/order-payment-error-boundary'
+    )
+
+    const skeletonHtml = renderPaymentWithProviders(
+      createElement(OrderPaymentSkeleton),
+    )
+    expect(skeletonHtml).toContain('max-w-4xl')
+    expect(skeletonHtml).toContain('data-slot="skeleton"')
+
+    const errorHtml = renderPaymentWithProviders(
+      createElement(OrderPaymentErrorBoundary, {
+        error: new Error('Gagal memuat tagihan'),
+      }),
+    )
+    expect(errorHtml).toContain('max-w-4xl')
+    expect(errorHtml).toContain('Coba Lagi')
+
+    const routeSource = readFileSync(
+      resolve(process.cwd(), 'src/routes/orders.$orderId_.payment.tsx'),
+      'utf8',
+    )
+    expect(routeSource).toContain("createFileRoute('/orders/$orderId_/payment')")
+    expect(routeSource).toContain("allowedRoles: ['client']")
+    expect(routeSource).toContain('pendingComponent: OrderPaymentSkeleton')
+    expect(routeSource).toContain('errorComponent: OrderPaymentErrorBoundary')
+
+    const router = getRouter()
+    const paymentMatches = router.matchRoutes('/orders/ord-1/payment')
+    expect(paymentMatches.map((m) => m.routeId)).toEqual([
+      '__root__',
+      '/orders/$orderId_/payment',
+    ])
+
+    const detailMatches = router.matchRoutes('/orders/ord-1')
+    expect(detailMatches.map((m) => m.routeId)).toEqual([
+      '__root__',
+      '/orders/$orderId',
+    ])
   })
 })
