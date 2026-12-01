@@ -15,11 +15,11 @@ export const Route = createFileRoute('/orders/$orderId_/payment')({
       allowedRoles: ['client'],
     }),
   loaderDeps: ({ search }) => ({ from: search.from }),
-  loader: async ({ params, deps }) =>
+  loader: async ({ params }) =>
     getOrderPaymentSummaryFn({
       data: {
         orderId: params.orderId,
-        reconcile: deps.from === 'doku',
+        reconcile: true,
       },
     }),
   component: OrderPaymentPage,

@@ -107,7 +107,7 @@ export function OrderPaymentView({
       getOrderPaymentSummaryFn({
         data: {
           orderId,
-          reconcile: returnedFromDoku || Boolean(initialSummary?.payment),
+          reconcile: true,
         },
       }),
     refetchInterval: (query) => {
