@@ -19,6 +19,7 @@ import {
   formatLastSeenLabel,
   getRoomCategoryLabel,
   isDesignerOnline,
+  normalizeClientProfileInput,
   normalizeDesignerProfileInput,
   portfolioWorkCreateSchema,
 } from '@/lib/schema/profile'
@@ -30,6 +31,7 @@ import {
   getPublicDesignerProfileLogic,
   setCoverPortfolioItemLogic,
   toggleFavoriteLogic,
+  updateClientProfileLogic,
   updatePortfolioItemLogic,
 } from '@/server/services/profile'
 
@@ -472,7 +474,7 @@ describe('Task 3: Profile Service, Ownership Guards & Reviews Aggregation', () =
     expect(publicData?.portfolioItems[0]?.isFavorited).toBe(true)
   })
 
-  it('keeps server-only modules out of src/server/functions/profile.ts and exports all 9 functions', async () => {
+  it('keeps server-only modules out of src/server/functions/profile.ts and exports all 10 functions', async () => {
     const fnSource = readFileSync(
       join(process.cwd(), 'src/server/functions/profile.ts'),
       'utf8',
@@ -491,6 +493,7 @@ describe('Task 3: Profile Service, Ownership Guards & Reviews Aggregation', () =
       'refreshDesignerPresenceFn',
       'setCoverPortfolioItemFn',
       'toggleFavoriteFn',
+      'updateClientProfileFn',
       'updateDesignerProfileFn',
       'updatePortfolioItemFn',
     ])
@@ -817,5 +820,195 @@ describe('Final Review Fixes (Important Findings)', () => {
       'utf8',
     )
     expect(profileServiceSource).toContain(".for('update')")
+  })
+})
+
+describe('Client Profile Edit Schema & Service Logic', () => {
+  const clientSessionUser = {
+    id: 'cli-1',
+    name: 'Dina Larasati',
+    email: 'dina@example.com',
+    image: 'https://lh3.googleusercontent.com/a/original-avatar',
+    role: 'client' as const,
+  }
+
+  it('normalizes client name and image URL while rejecting blank/short/long names and unsafe URLs', () => {
+    expect(
+      normalizeClientProfileInput({
+        name: '  Dina   Larasati  ',
+        image: '   ',
+      }),
+    ).toEqual({
+      name: 'Dina   Larasati',
+      image: null,
+    })
+
+    expect(
+      normalizeClientProfileInput({
+        name: 'Dina Larasati',
+        image: 'https://cdn.ruangdesain.id/avatars/cli-1/foto.webp',
+      }),
+    ).toEqual({
+      name: 'Dina Larasati',
+      image: 'https://cdn.ruangdesain.id/avatars/cli-1/foto.webp',
+    })
+
+    expect(() =>
+      normalizeClientProfileInput({
+        name: '   ',
+        image: null,
+      }),
+    ).toThrow('Nama lengkap minimal 2 karakter.')
+
+    expect(() =>
+      normalizeClientProfileInput({
+        name: 'A',
+        image: null,
+      }),
+    ).toThrow('Nama lengkap minimal 2 karakter.')
+
+    expect(() =>
+      normalizeClientProfileInput({
+        name: 'A'.repeat(81),
+        image: null,
+      }),
+    ).toThrow('Nama lengkap maksimal 80 karakter.')
+
+    expect(() =>
+      normalizeClientProfileInput({
+        name: 'Dina',
+        image: 'javascript:alert(1)',
+      }),
+    ).toThrow('URL HTTP atau HTTPS')
+
+    expect(() =>
+      normalizeClientProfileInput({
+        name: 'Dina',
+        image: 'data:image/png;base64,AAAA',
+      }),
+    ).toThrow('URL HTTP atau HTTPS')
+  })
+
+  it('rejects non-client roles inside updateClientProfileLogic without saving', async () => {
+    let called = false
+    await expect(
+      updateClientProfileLogic(
+        {
+          id: 'des-1',
+          name: 'Studio',
+          email: 'studio@example.com',
+          image: null,
+          role: 'designer',
+        },
+        { name: 'Nama Baru', image: null },
+        {
+          saveClientIdentity: async () => {
+            called = true
+            return clientSessionUser
+          },
+        },
+      ),
+    ).rejects.toThrow(ProfileError)
+    expect(called).toBe(false)
+
+    await expect(
+      updateClientProfileLogic(
+        {
+          id: 'usr-null',
+          name: 'User',
+          email: 'user@example.com',
+          image: null,
+          role: null,
+        },
+        { name: 'Nama Baru', image: null },
+        {
+          saveClientIdentity: async () => {
+            called = true
+            return clientSessionUser
+          },
+        },
+      ),
+    ).rejects.toThrow('Hanya akun client')
+    expect(called).toBe(false)
+  })
+
+  it('persists trimmed client name and updated or cleared avatar URL via updateClientProfileLogic', async () => {
+    const fixedNow = new Date('2026-12-08T03:00:00.000Z')
+    const savedCalls: Array<{
+      userId: string
+      name: string
+      image: string | null
+      now: Date
+    }> = []
+
+    const updatedWithNewAvatar = await updateClientProfileLogic(
+      clientSessionUser,
+      {
+        name: '  Dina Pratama ',
+        image: 'https://cdn.ruangdesain.id/avatars/cli-1/baru.webp',
+      },
+      {
+        now: () => fixedNow,
+        saveClientIdentity: async (userId, input, now) => {
+          savedCalls.push({
+            userId,
+            name: input.name,
+            image: input.image,
+            now,
+          })
+          return {
+            ...clientSessionUser,
+            name: input.name,
+            image: input.image,
+          }
+        },
+      },
+    )
+
+    expect(updatedWithNewAvatar).toEqual({
+      ...clientSessionUser,
+      name: 'Dina Pratama',
+      image: 'https://cdn.ruangdesain.id/avatars/cli-1/baru.webp',
+    })
+
+    const removedAvatar = await updateClientProfileLogic(
+      clientSessionUser,
+      {
+        name: 'Dina Pratama',
+        image: null,
+      },
+      {
+        now: () => fixedNow,
+        saveClientIdentity: async (userId, input, now) => {
+          savedCalls.push({
+            userId,
+            name: input.name,
+            image: input.image,
+            now,
+          })
+          return {
+            ...clientSessionUser,
+            name: input.name,
+            image: input.image,
+          }
+        },
+      },
+    )
+
+    expect(removedAvatar.image).toBeNull()
+    expect(savedCalls).toEqual([
+      {
+        userId: 'cli-1',
+        name: 'Dina Pratama',
+        image: 'https://cdn.ruangdesain.id/avatars/cli-1/baru.webp',
+        now: fixedNow,
+      },
+      {
+        userId: 'cli-1',
+        name: 'Dina Pratama',
+        image: null,
+        now: fixedNow,
+      },
+    ])
   })
 })

@@ -4,6 +4,7 @@ import {
   favoriteToggleSchema,
 } from '@/lib/schema/domain'
 import {
+  clientProfileUpdateInputSchema,
   portfolioItemIdSchema,
   portfolioWorkCreateSchema,
   portfolioWorkUpdateSchema,
@@ -40,6 +41,20 @@ export const updateDesignerProfileFn = createServerFn({ method: 'POST' })
     )
     try {
       return await updateDesignerProfile(getRequestHeaders(), data)
+    } catch (err) {
+      return rethrowProfileDomainError(err)
+    }
+  })
+
+export const updateClientProfileFn = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => clientProfileUpdateInputSchema.parse(data))
+  .handler(async ({ data }) => {
+    const { getRequestHeaders } = await import('@tanstack/react-start/server')
+    const { updateClientProfile } = await import(
+      '@/server/services/profile.ts'
+    )
+    try {
+      return await updateClientProfile(getRequestHeaders(), data)
     } catch (err) {
       return rethrowProfileDomainError(err)
     }

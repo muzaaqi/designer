@@ -15,12 +15,14 @@ import {
   requireAuthenticatedUser,
 } from '@/server/services/auth-guard.ts'
 import { isDatabaseConfigured } from '@/server/services/landing.ts'
+import { sessionUserSchema } from '@/lib/schema/auth.ts'
 import {
   designerProfileInputSchema,
   favoriteToggleSchema,
   roomCategorySchema,
 } from '@/lib/schema/domain.ts'
 import {
+  clientProfileUpdateInputSchema,
   myClientProfileDataSchema,
   myDesignerProfileDataSchema,
   portfolioItemIdSchema,
@@ -35,6 +37,7 @@ import type {
   RoomCategory,
 } from '@/lib/schema/domain.ts'
 import type {
+  ClientProfileUpdateInput,
   DesignerProfileSummary,
   MyProfileData,
   PortfolioWorkCreateInput,
@@ -371,6 +374,97 @@ export async function updateDesignerProfile(
         .where(eq(designerProfiles.id, profileId))
 
       return ensureDesignerProfileInDb(sessionUser)
+    },
+  })
+}
+
+export interface UpdateClientProfileDependencies {
+  saveClientIdentity: (
+    userId: string,
+    input: ClientProfileUpdateInput,
+    now: Date,
+  ) => Promise<SessionUser | null>
+  now?: () => Date
+}
+
+/** Updates display `name` and public `image` URL for the authenticated Client user. */
+export async function updateClientProfileLogic(
+  sessionUser: SessionUser,
+  rawInput: unknown,
+  deps: UpdateClientProfileDependencies,
+): Promise<SessionUser> {
+  if (sessionUser.role !== 'client') {
+    throw new ProfileError(
+      'FORBIDDEN',
+      'Hanya akun client yang dapat mengubah profil client.',
+      403,
+    )
+  }
+
+  const parsed = clientProfileUpdateInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0]?.message
+    throw new ProfileError(
+      'VALIDATION_ERROR',
+      firstIssue || 'Data pembaruan profil client tidak valid.',
+      400,
+    )
+  }
+
+  const now = (deps.now ?? (() => new Date()))()
+  const updated = await deps.saveClientIdentity(
+    sessionUser.id,
+    parsed.data,
+    now,
+  )
+  if (!updated) {
+    throw new ProfileError(
+      'NOT_FOUND',
+      'Akun pengguna tidak ditemukan saat menyimpan profil.',
+      404,
+    )
+  }
+
+  return sessionUserSchema.parse(updated)
+}
+
+export async function updateClientProfile(
+  headers: Headers,
+  input: ClientProfileUpdateInput,
+): Promise<SessionUser> {
+  const sessionUser = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client'],
+  })
+
+  return updateClientProfileLogic(sessionUser, input, {
+    saveClientIdentity: async (userId, data, now) => {
+      const rows = await db
+        .update(user)
+        .set({
+          name: data.name,
+          image: data.image,
+          updatedAt: now,
+        })
+        .where(eq(user.id, userId))
+        .returning({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          image: user.image,
+          role: user.role,
+        })
+
+      if (rows.length === 0) {
+        return null
+      }
+
+      return sessionUserSchema.parse({
+        id: rows[0].id,
+        name: rows[0].name,
+        email: rows[0].email,
+        image: rows[0].image,
+        role: rows[0].role,
+      })
     },
   })
 }

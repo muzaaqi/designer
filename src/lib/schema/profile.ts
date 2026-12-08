@@ -291,3 +291,45 @@ export const myClientProfileDataSchema = z.object({
 export type MyClientProfileData = z.infer<typeof myClientProfileDataSchema>
 
 export type MyProfileData = MyDesignerProfileData | MyClientProfileData
+
+/** Validated payload for updating the authenticated Client's display name and avatar URL. */
+export const clientProfileUpdateInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Nama lengkap minimal 2 karakter.')
+    .max(80, 'Nama lengkap maksimal 80 karakter.'),
+  image: z
+    .url({
+      protocol: /^https?$/,
+      message: 'Tautan foto profil harus berupa URL HTTP atau HTTPS yang valid.',
+    })
+    .max(500, 'Tautan foto profil terlalu panjang.')
+    .nullable(),
+})
+export type ClientProfileUpdateInput = z.infer<
+  typeof clientProfileUpdateInputSchema
+>
+
+export interface ClientProfileUpdateRawInput {
+  name: string
+  image?: string | null
+}
+
+/** Trims name, maps empty image strings to `null`, and validates Client profile edit input. */
+export function normalizeClientProfileInput(
+  raw: ClientProfileUpdateRawInput,
+): ClientProfileUpdateInput {
+  const trimmedImage = raw.image?.trim() ?? ''
+  const validated = clientProfileUpdateInputSchema.safeParse({
+    name: raw.name,
+    image: trimmedImage || null,
+  })
+  if (!validated.success) {
+    throw new Error(
+      validated.error.issues[0]?.message ||
+        'Data pembaruan profil client tidak valid.',
+    )
+  }
+  return validated.data
+}
