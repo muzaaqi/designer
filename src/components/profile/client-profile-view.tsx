@@ -49,6 +49,24 @@ function getInitials(name: string): string {
   return `${parts[0].charAt(0)}${parts[1]?.charAt(0) ?? ''}`.toUpperCase()
 }
 
+/** Syncs local Client state only when incoming loader user fields actually change while not editing. */
+export function shouldSyncClientUserFromLoader(
+  prevLoaderUser: SessionUser,
+  nextLoaderUser: SessionUser,
+  isEditing: boolean,
+): boolean {
+  if (isEditing) {
+    return false
+  }
+  return (
+    prevLoaderUser.id !== nextLoaderUser.id ||
+    prevLoaderUser.name !== nextLoaderUser.name ||
+    prevLoaderUser.email !== nextLoaderUser.email ||
+    prevLoaderUser.image !== nextLoaderUser.image ||
+    prevLoaderUser.role !== nextLoaderUser.role
+  )
+}
+
 /** Unified `/profile` view for Clients: identity editing, WebP R2 avatar upload, `/explore?tab=favorites` shortcut, theme, sign-out. */
 export function ClientProfileView({
   data,
@@ -69,14 +87,25 @@ export function ClientProfileView({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null)
+  const isEditingRef = useRef(isEditing)
+  isEditingRef.current = isEditing
+  const prevLoaderUserRef = useRef<SessionUser>(data.user)
 
   useEffect(() => {
-    if (!isEditing) {
+    const prevLoaderUser = prevLoaderUserRef.current
+    prevLoaderUserRef.current = data.user
+    if (
+      shouldSyncClientUserFromLoader(
+        prevLoaderUser,
+        data.user,
+        isEditingRef.current,
+      )
+    ) {
       setClientUser(data.user)
       setNameInput(data.user.name)
       setAvatarUrl(data.user.image)
     }
-  }, [data.user, isEditing])
+  }, [data.user])
 
   const handleLinkClick = (
     event: React.MouseEvent<HTMLAnchorElement>,

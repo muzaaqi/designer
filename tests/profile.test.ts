@@ -7,7 +7,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { RouterContextProvider } from '@tanstack/react-router'
 import { getRouter } from '@/router'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { ClientProfileView } from '@/components/profile/client-profile-view'
+import {
+  ClientProfileView,
+  shouldSyncClientUserFromLoader,
+} from '@/components/profile/client-profile-view'
 import { DesignerProfileView } from '@/components/profile/designer-profile-view'
 import { ProfileErrorBoundary } from '@/components/profile/profile-error-boundary'
 import { ProfileSkeleton } from '@/components/profile/profile-skeleton'
@@ -1041,5 +1044,57 @@ describe('Client Profile Edit Schema & Service Logic', () => {
     expect(clientViewSource).not.toContain('@/server/services')
     expect(clientViewSource).not.toContain('asChild')
     expect(clientViewSource).not.toMatch(/\p{Extended_Pictographic}/u)
+  })
+
+  it('Final Review Fix (Important 1): preserves saved clientUser across isEditing=false transitions and syncs only on real loader user changes', () => {
+    const initialLoaderUser = {
+      id: 'cli-1',
+      name: 'Dina Lama',
+      email: 'dina@example.com',
+      image: 'https://lh3.googleusercontent.com/a/old',
+      role: 'client' as const,
+    }
+
+    // Closing edit mode or stale loader reference with identical fields must NOT overwrite saved local state
+    expect(
+      shouldSyncClientUserFromLoader(
+        initialLoaderUser,
+        { ...initialLoaderUser },
+        false,
+      ),
+    ).toBe(false)
+
+    // Real loader change while not editing MUST sync
+    expect(
+      shouldSyncClientUserFromLoader(
+        initialLoaderUser,
+        { ...initialLoaderUser, name: 'Dina Baru' },
+        false,
+      ),
+    ).toBe(true)
+
+    expect(
+      shouldSyncClientUserFromLoader(
+        initialLoaderUser,
+        { ...initialLoaderUser, image: null },
+        false,
+      ),
+    ).toBe(true)
+
+    // Loader update while editing MUST wait / not clobber active draft
+    expect(
+      shouldSyncClientUserFromLoader(
+        initialLoaderUser,
+        { ...initialLoaderUser, name: 'Dina Dari Tab Lain' },
+        true,
+      ),
+    ).toBe(false)
+
+    const clientViewSource = readFileSync(
+      join(process.cwd(), 'src/components/profile/client-profile-view.tsx'),
+      'utf8',
+    )
+    expect(clientViewSource).not.toContain('[data.user, isEditing]')
+    expect(clientViewSource).toContain('shouldSyncClientUserFromLoader')
   })
 })
