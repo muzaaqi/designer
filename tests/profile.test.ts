@@ -1011,4 +1011,35 @@ describe('Client Profile Edit Schema & Service Logic', () => {
       },
     ])
   })
+
+  it('renders Ubah Profil trigger in ClientProfileView and maintains clean client bundle isolation', () => {
+    const html = renderProfileWithRouter(
+      createElement(ClientProfileView, {
+        data: {
+          role: 'client',
+          user: clientSessionUser,
+          favoritesCount: 2,
+        },
+      }),
+    )
+
+    expect(html).toContain(clientSessionUser.name)
+    expect(html).toContain(clientSessionUser.email)
+    expect(html).toContain('Client')
+    expect(html).toContain('Ubah Profil')
+
+    const clientViewSource = readFileSync(
+      join(process.cwd(), 'src/components/profile/client-profile-view.tsx'),
+      'utf8',
+    )
+    expect(clientViewSource).toContain('updateClientProfileFn')
+    expect(clientViewSource).toContain('uploadProfileAvatar')
+    expect(clientViewSource).toContain('normalizeClientProfileInput')
+    expect(clientViewSource).toContain('refetch')
+    expect(clientViewSource).toContain('maxWidth="focused"')
+    expect(clientViewSource).not.toContain('@/server/db')
+    expect(clientViewSource).not.toContain('@/server/services')
+    expect(clientViewSource).not.toContain('asChild')
+    expect(clientViewSource).not.toMatch(/\p{Extended_Pictographic}/u)
+  })
 })
