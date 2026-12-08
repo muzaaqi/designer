@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'bun:test'
 import {
+  MAX_IMAGE_UPLOAD_BYTES,
   buildScopedR2ObjectKey,
   isSafeObjectKey,
   requestUploadUrlInputSchema,
 } from '@/lib/schema/media'
+import { uploadProfileAvatar } from '@/lib/media/avatar-upload'
 import {
   computeScaledDimensions,
   replaceFileExtensionWithWebp,
@@ -383,5 +385,187 @@ describe('Final Review Fixes (Important Findings)', () => {
       'briefs/cli-1/uuid-priv-kamar.webp',
     )
     expect(privateBriefUpload.publicUrl).toBeUndefined()
+  })
+
+  it('supports avatar R2 key generation, role permissions, R2_PUBLIC_URL check, and uploadProfileAvatar WebP helper', async () => {
+    const key = buildScopedR2ObjectKey({
+      purpose: 'avatar',
+      userId: 'usr-1',
+      fileName: 'Foto Saya.PNG',
+      mimeType: 'image/webp',
+      uuid: 'u-1',
+    })
+    expect(key).toBe('avatars/usr-1/u-1-foto-saya.webp')
+
+    const designerUser = {
+      id: 'des-1',
+      name: 'Arunika Studio',
+      email: 'arunika@example.com',
+      image: null,
+      role: 'designer' as const,
+    }
+
+    const clientAvatarUpload = await requestUploadUrlLogic(
+      clientUser,
+      {
+        purpose: 'avatar',
+        fileName: 'avatar.webp',
+        mimeType: 'image/webp',
+        sizeBytes: 50_000,
+      },
+      {
+        isConfigured: () => true,
+        createUuid: () => 'u-cli',
+        signPutUrl: async ({ key: objKey }) => ({
+          uploadUrl: `https://r2.example.com/put/${objKey}`,
+          objectKey: objKey,
+          publicUrl: `https://cdn.example.com/${objKey}`,
+        }),
+      },
+    )
+    expect(clientAvatarUpload.objectKey).toBe('avatars/cli-1/u-cli-avatar.webp')
+    expect(clientAvatarUpload.publicUrl).toBe(
+      'https://cdn.example.com/avatars/cli-1/u-cli-avatar.webp',
+    )
+
+    const designerAvatarUpload = await requestUploadUrlLogic(
+      designerUser,
+      {
+        purpose: 'avatar',
+        fileName: 'avatar.webp',
+        mimeType: 'image/webp',
+        sizeBytes: 50_000,
+      },
+      {
+        isConfigured: () => true,
+        createUuid: () => 'u-des',
+        signPutUrl: async ({ key: objKey }) => ({
+          uploadUrl: `https://r2.example.com/put/${objKey}`,
+          objectKey: objKey,
+          publicUrl: `https://cdn.example.com/${objKey}`,
+        }),
+      },
+    )
+    expect(designerAvatarUpload.objectKey).toBe(
+      'avatars/des-1/u-des-avatar.webp',
+    )
+
+    await expect(
+      requestUploadUrlLogic(
+        clientUser,
+        {
+          purpose: 'avatar',
+          fileName: 'doc.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 50_000,
+        },
+        {
+          isConfigured: () => true,
+          signPutUrl: async ({ key: objKey }) => ({
+            uploadUrl: `https://r2.example.com/put/${objKey}`,
+            objectKey: objKey,
+            publicUrl: `https://cdn.example.com/${objKey}`,
+          }),
+        },
+      ),
+    ).rejects.toThrow(MediaServiceError)
+
+    await expect(
+      requestUploadUrlLogic(
+        clientUser,
+        {
+          purpose: 'avatar',
+          fileName: 'avatar.webp',
+          mimeType: 'image/webp',
+          sizeBytes: 50_000,
+        },
+        {
+          isConfigured: (requirePublic) => !requirePublic,
+          signPutUrl: async ({ key: objKey }) => ({
+            uploadUrl: `https://r2.example.com/put/${objKey}`,
+            objectKey: objKey,
+          }),
+        },
+      ),
+    ).rejects.toThrow(MediaServiceError)
+
+    await expect(
+      uploadProfileAvatar({
+        file: new File(['pdf'], 'doc.pdf', { type: 'application/pdf' }),
+      }),
+    ).rejects.toThrow('Format foto profil')
+
+    await expect(
+      uploadProfileAvatar({
+        file: new File(['img'], 'big.png', { type: 'image/png' }),
+        deps: {
+          compressToWebp: async () => ({
+            file: new File(['x'], 'big.webp', { type: 'image/webp' }),
+            blob: new Blob([new Uint8Array(MAX_IMAGE_UPLOAD_BYTES + 1)], {
+              type: 'image/webp',
+            }),
+            width: 512,
+            height: 512,
+            mimeType: 'image/webp',
+          }),
+        },
+      }),
+    ).rejects.toThrow('melebihi 10 MB')
+
+    await expect(
+      uploadProfileAvatar({
+        file: new File(['img'], 'ok.png', { type: 'image/png' }),
+        deps: {
+          compressToWebp: async () => ({
+            file: new File(['webp'], 'ok.webp', { type: 'image/webp' }),
+            blob: new Blob(['webp'], { type: 'image/webp' }),
+            width: 512,
+            height: 512,
+            mimeType: 'image/webp',
+          }),
+          requestUploadUrl: async () => ({
+            uploadUrl: 'https://r2.example.com/put/avatars/cli-1/ok.webp',
+            objectKey: 'avatars/cli-1/ok.webp',
+          }),
+          putBlobToR2: async () => {},
+        },
+      }),
+    ).rejects.toThrow('R2_PUBLIC_URL')
+
+    const uploadedUrls: string[] = []
+    const requestedPurposes: string[] = []
+    const okResult = await uploadProfileAvatar({
+      file: new File(['img'], 'ok.png', { type: 'image/png' }),
+      deps: {
+        compressToWebp: async () => ({
+          file: new File(['webp'], 'ok.webp', { type: 'image/webp' }),
+          blob: new Blob(['webp'], { type: 'image/webp' }),
+          width: 512,
+          height: 512,
+          mimeType: 'image/webp',
+        }),
+        requestUploadUrl: async (input) => {
+          requestedPurposes.push(input.purpose)
+          return {
+            uploadUrl: 'https://r2.example.com/put/avatars/cli-1/ok.webp',
+            objectKey: 'avatars/cli-1/ok.webp',
+            publicUrl: 'https://cdn.example.com/avatars/cli-1/ok.webp',
+          }
+        },
+        putBlobToR2: async ({ uploadUrl }) => {
+          uploadedUrls.push(uploadUrl)
+        },
+      },
+    })
+    expect(requestedPurposes).toEqual(['avatar'])
+    expect(uploadedUrls).toEqual([
+      'https://r2.example.com/put/avatars/cli-1/ok.webp',
+    ])
+    expect(okResult).toEqual({
+      publicUrl: 'https://cdn.example.com/avatars/cli-1/ok.webp',
+      objectKey: 'avatars/cli-1/ok.webp',
+      mimeType: 'image/webp',
+      sizeBytes: 4,
+    })
   })
 })

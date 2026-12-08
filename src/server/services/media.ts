@@ -109,7 +109,8 @@ export async function requestUploadUrlLogic(
   }
 
   const data = parsed.data
-  const requirePublicUrl = data.purpose === 'portfolio'
+  const requirePublicUrl =
+    data.purpose === 'portfolio' || data.purpose === 'avatar'
 
   if (data.purpose === 'portfolio' && user.role !== 'designer') {
     throw new MediaServiceError(

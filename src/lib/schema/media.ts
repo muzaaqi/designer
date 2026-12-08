@@ -3,6 +3,7 @@ import { z } from 'zod'
 /** Supported Cloudflare R2 upload buckets/prefixes across the marketplace workflow. */
 export const MEDIA_UPLOAD_PURPOSES = [
   'portfolio',
+  'avatar',
   'brief_photo',
   'brief_sketch',
   'chat_image',
@@ -210,6 +211,10 @@ export function buildScopedR2ObjectKey(params: {
 
   if (params.purpose === 'portfolio') {
     return `portfolio/${safeUserId}/${leaf}`
+  }
+
+  if (params.purpose === 'avatar') {
+    return `avatars/${safeUserId}/${leaf}`
   }
 
   if (params.purpose === 'brief_photo' || params.purpose === 'brief_sketch') {
