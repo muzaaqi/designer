@@ -1,6 +1,12 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RouterContextProvider } from '@tanstack/react-router'
 import { describe, expect, it } from 'bun:test'
+import { getRouter } from '@/router'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { SessionUser } from '@/lib/schema/auth'
 import {
   adminDashboardDataSchema,
@@ -8,6 +14,7 @@ import {
   adminDeleteReviewInputSchema,
   adminUpdateUserRoleInputSchema,
 } from '@/lib/schema/admin'
+import type { AdminDashboardData } from '@/lib/schema/admin'
 import {
   AdminError,
   deletePortfolioItemByAdminLogic,
@@ -533,5 +540,231 @@ describe('Task 3: Admin Mutation Services & Server Functions', () => {
       'getAdminDashboardDataFn',
       'updateUserRoleByAdminFn',
     ])
+  })
+})
+
+function renderAdminWithProviders(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(
+    createElement(QueryClientProvider, {
+      client: new QueryClient(),
+      children: createElement(RouterContextProvider, {
+        router: getRouter(),
+        children: createElement(TooltipProvider, { children: node }),
+      }),
+    }),
+  )
+}
+
+function makeSampleAdminDashboardData(): AdminDashboardData {
+  return adminDashboardDataSchema.parse({
+    overview: {
+      totalUsers: 4,
+      clientCount: 1,
+      designerCount: 1,
+      adminCount: 1,
+      unassignedCount: 1,
+      totalOrders: 2,
+      activeOrdersCount: 1,
+      completedOrdersCount: 1,
+      closedOrdersCount: 0,
+      totalEscrowReceived: 3_150_000,
+      inEscrowBalance: 1_150_000,
+      totalEscrowReleased: 2_000_000,
+      paidRevisionAddonsCount: 1,
+      paidRevisionAddonsTotal: 150_000,
+      totalPortfolioItems: 1,
+      totalReviews: 1,
+      averageRating: 5,
+    },
+    users: [
+      {
+        id: 'adm-1',
+        name: 'Admin Ruang Desain',
+        email: 'admin@ruangdesain.id',
+        image: null,
+        role: 'admin',
+        createdAt: '2026-12-01T08:00:00.000Z',
+        designerProfileId: null,
+        designerCity: null,
+        portfolioCount: 0,
+        ordersAsClientCount: 0,
+        ordersAsDesignerCount: 0,
+      },
+      {
+        id: 'des-1',
+        name: 'Arunika Studio',
+        email: 'arunika@example.com',
+        image: null,
+        role: 'designer',
+        createdAt: '2026-12-02T08:00:00.000Z',
+        designerProfileId: 'prof-1',
+        designerCity: 'Bandung',
+        portfolioCount: 3,
+        ordersAsClientCount: 0,
+        ordersAsDesignerCount: 2,
+      },
+    ],
+    orders: [
+      {
+        id: 'ord-delivered-1',
+        roomCategory: 'living_room',
+        status: 'delivered',
+        effectiveStatus: 'delivered',
+        clientName: 'Dina Klien',
+        designerName: 'Arunika Studio',
+        offerPrice: 1_000_000,
+        paidRevisionAddonsTotal: 150_000,
+        revisionsUsed: 2,
+        maxRevisions: 2,
+        extraRevisionsGranted: 1,
+        latestPaymentStatus: 'paid',
+        latestInvoiceNumber: 'DSNREV001',
+        createdAt: '2026-12-10T08:00:00.000Z',
+        updatedAt: '2026-12-12T08:00:00.000Z',
+      },
+    ],
+    payments: [
+      {
+        id: 'pay-1',
+        orderId: 'ord-delivered-1',
+        invoiceNumber: 'DSN001',
+        kind: 'order',
+        amount: 1_000_000,
+        status: 'paid',
+        paymentMethod: 'QRIS_DOKU',
+        clientName: 'Dina Klien',
+        designerName: 'Arunika Studio',
+        paidAt: '2026-12-10T09:00:00.000Z',
+        createdAt: '2026-12-10T08:30:00.000Z',
+      },
+      {
+        id: 'pay-2',
+        orderId: 'ord-delivered-1',
+        invoiceNumber: 'DSNREV001',
+        kind: 'revision_addon',
+        amount: 150_000,
+        status: 'paid',
+        paymentMethod: 'VIRTUAL_ACCOUNT_BCA',
+        clientName: 'Dina Klien',
+        designerName: 'Arunika Studio',
+        paidAt: '2026-12-11T09:00:00.000Z',
+        createdAt: '2026-12-11T08:30:00.000Z',
+      },
+    ],
+    reviews: [
+      {
+        id: 'rev-1',
+        orderId: 'ord-delivered-1',
+        rating: 5,
+        comment: 'Desain sangat presisi dan rapi.',
+        clientName: 'Dina Klien',
+        designerName: 'Arunika Studio',
+        roomCategory: 'living_room',
+        createdAt: '2026-12-12T10:00:00.000Z',
+      },
+    ],
+    portfolioItems: [
+      {
+        id: 'port-1',
+        title: 'Kamar Japandi Hangat',
+        category: 'bedroom',
+        imageUrl: 'https://cdn.example.com/japandi.webp',
+        completionYear: 2025,
+        isCover: true,
+        designerProfileId: 'prof-1',
+        designerName: 'Arunika Studio',
+        createdAt: '2026-12-03T08:00:00.000Z',
+      },
+    ],
+  })
+}
+
+describe('Task 4: Admin Dashboard UI Panels, Skeleton & Error Boundary', () => {
+  it('renders AdminDashboardView, panels, skeleton, and error boundary cleanly with zero asChild and zero emojis', async () => {
+    const { AdminDashboardView } = await import(
+      '@/components/admin/admin-dashboard-view'
+    )
+    const { AdminUsersPanel } = await import(
+      '@/components/admin/admin-users-panel'
+    )
+    const { AdminOrdersFinancePanel } = await import(
+      '@/components/admin/admin-orders-finance-panel'
+    )
+    const { AdminModerationPanel } = await import(
+      '@/components/admin/admin-moderation-panel'
+    )
+    const { AdminSkeleton } = await import('@/components/admin/admin-skeleton')
+    const { AdminErrorBoundary } = await import(
+      '@/components/admin/admin-error-boundary'
+    )
+
+    const sampleData = makeSampleAdminDashboardData()
+
+    const dashboardHtml = renderAdminWithProviders(
+      createElement(AdminDashboardView, { viewer: adminUser, data: sampleData }),
+    )
+    expect(dashboardHtml).toContain('max-w-7xl')
+    expect(dashboardHtml).toContain('Panel Admin')
+    expect(dashboardHtml).toContain('3.150.000')
+    expect(dashboardHtml).toContain('1.150.000')
+    expect(dashboardHtml).toContain('Pengguna')
+    expect(dashboardHtml).toContain('Pesanan &amp; Escrow')
+    expect(dashboardHtml).toContain('Moderasi')
+    expect(dashboardHtml).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+
+    const usersHtml = renderAdminWithProviders(
+      createElement(AdminUsersPanel, {
+        viewerUserId: adminUser.id,
+        users: sampleData.users,
+        onMutated: () => {},
+      }),
+    )
+    expect(usersHtml).toContain('Arunika Studio')
+    expect(usersHtml).toContain('/designers/prof-1')
+    expect(usersHtml).toContain('Akun Anda')
+
+    const financeHtml = renderAdminWithProviders(
+      createElement(AdminOrdersFinancePanel, {
+        orders: sampleData.orders,
+        payments: sampleData.payments,
+      }),
+    )
+    expect(financeHtml).toContain('DSN001')
+    expect(financeHtml).toContain('DSNREV001')
+    expect(financeHtml).toContain('Penawaran Awal')
+    expect(financeHtml).toContain('Revisi Tambahan')
+
+    const moderationHtml = renderAdminWithProviders(
+      createElement(AdminModerationPanel, {
+        reviews: sampleData.reviews,
+        portfolioItems: sampleData.portfolioItems,
+        onMutated: () => {},
+      }),
+    )
+    expect(moderationHtml).toContain('Desain sangat presisi dan rapi.')
+    expect(moderationHtml).toContain('Hapus Ulasan')
+    expect(moderationHtml).toContain('Kamar Japandi Hangat')
+    expect(moderationHtml).toContain('Hapus Karya')
+
+    const skeletonHtml = renderAdminWithProviders(
+      createElement(AdminSkeleton, {}),
+    )
+    expect(skeletonHtml).toContain('max-w-7xl')
+    expect(skeletonHtml).toContain('data-slot="skeleton"')
+
+    const errorHtml = renderAdminWithProviders(
+      createElement(AdminErrorBoundary, {
+        error: new Error('Gagal memuat data admin'),
+      }),
+    )
+    expect(errorHtml).toContain('max-w-7xl')
+    expect(errorHtml).toContain('Coba Lagi')
+
+    const adminDir = resolve(process.cwd(), 'src/components/admin')
+    for (const file of readdirSync(adminDir)) {
+      if (!file.endsWith('.tsx')) continue
+      const src = readFileSync(resolve(adminDir, file), 'utf8')
+      expect(src).not.toContain('asChild')
+    }
   })
 })
