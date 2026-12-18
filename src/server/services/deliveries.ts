@@ -494,6 +494,33 @@ export async function runDrizzleDeliveryTransaction<T>(
           )
 
         await drizzleTx
+          .update(revisionAddons)
+          .set({
+            status: 'cancelled',
+            updatedAt: payload.completedAt,
+          })
+          .where(
+            and(
+              eq(revisionAddons.orderId, payload.orderId),
+              eq(revisionAddons.status, 'pending'),
+            ),
+          )
+
+        await drizzleTx
+          .update(payments)
+          .set({
+            status: 'expired',
+            updatedAt: payload.completedAt,
+          })
+          .where(
+            and(
+              eq(payments.orderId, payload.orderId),
+              eq(payments.status, 'pending'),
+              isNotNull(payments.revisionAddonId),
+            ),
+          )
+
+        await drizzleTx
           .insert(ledgerEntries)
           .values({
             orderId: payload.orderId,
@@ -1065,10 +1092,12 @@ export async function approveOrderDesignLogic(
       )
     }
 
+    const expectedEscrowAmount =
+      (locked.activeOffer?.price ?? 0) + (locked.paidRevisionAddonsTotal ?? 0)
     if (
       !locked.activeOffer ||
       locked.activeOffer.price <= 0 ||
-      locked.paymentReceivedAmount !== locked.activeOffer.price
+      locked.paymentReceivedAmount !== expectedEscrowAmount
     ) {
       throw new OrderError(
         'CONFLICT',
@@ -1098,7 +1127,7 @@ export async function approveOrderDesignLogic(
       )
     }
 
-    const releaseAmount = locked.activeOffer.price
+    const releaseAmount = expectedEscrowAmount
     const ledgerNotes = `Pelepasan dana escrow untuk pesanan #${locked.id.slice(0, 8)} (${targetDelivery.versionLabel})`
 
     await tx.approveOrderDesignInTx({

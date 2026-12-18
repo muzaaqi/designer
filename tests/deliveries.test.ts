@@ -720,6 +720,18 @@ function createFakeDeliveryEnv(
         completedAt: payload.completedAt,
         updatedAt: payload.completedAt,
       }
+      for (const addon of store.revisionAddons) {
+        if (addon.orderId === payload.orderId && addon.status === 'pending') {
+          addon.status = 'cancelled'
+          addon.updatedAt = payload.completedAt
+        }
+      }
+      for (const pay of store.addonPayments) {
+        if (pay.orderId === payload.orderId && pay.status === 'pending') {
+          pay.status = 'expired'
+          pay.updatedAt = payload.completedAt
+        }
+      }
       const alreadyExists = store.ledgerEntries.some(
         (e) =>
           e.orderId === payload.orderId && e.entryType === 'escrow_release',
@@ -1331,6 +1343,135 @@ describe('Task 3: Atomic Approval, Escrow Release, Download Unlock, Reviews & Se
     expect(
       store.ledgerEntries.filter((e) => e.entryType === 'escrow_release'),
     ).toHaveLength(1)
+  })
+
+  it('approveOrderDesignLogic releases base offer plus paid extra revisions total, rejects partial escrow, and auto-cancels pending addons', async () => {
+    const baseCreatedAt = new Date('2026-11-28T09:00:00.000Z')
+    const { store, deps } = createFakeDeliveryEnv({
+      status: 'delivered',
+      revisionsUsed: 3,
+      extraRevisionsGranted: 2,
+      activeOffer: {
+        id: 'off-1',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 1_000_000,
+        durationDays: 5,
+        deliverables: ['Denah 2D'],
+        maxRevisions: 2,
+        status: 'accepted',
+        expiresAt: new Date('2026-11-29T09:00:00.000Z'),
+        createdAt: baseCreatedAt,
+      },
+      paymentReceivedAmount: 1_350_000,
+    })
+    store.ledgerEntries = [
+      {
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        entryType: 'payment_received',
+        amount: 1_000_000,
+        notes: 'Initial offer',
+        createdAt: baseCreatedAt,
+      },
+      {
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        entryType: 'payment_received',
+        amount: 150_000,
+        notes: 'Addon 1',
+        createdAt: baseCreatedAt,
+      },
+      {
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        entryType: 'payment_received',
+        amount: 200_000,
+        notes: 'Addon 2',
+        createdAt: baseCreatedAt,
+      },
+    ]
+    store.revisionAddons.push(
+      {
+        id: 'addon-1',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 150_000,
+        notes: 'Revisi 3',
+        status: 'paid',
+        expiresAt: new Date('2026-11-30T09:00:00.000Z'),
+        paidAt: baseCreatedAt,
+        createdAt: baseCreatedAt,
+        updatedAt: baseCreatedAt,
+      },
+      {
+        id: 'addon-2',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 200_000,
+        notes: 'Revisi 4',
+        status: 'paid',
+        expiresAt: new Date('2026-11-30T09:00:00.000Z'),
+        paidAt: baseCreatedAt,
+        createdAt: baseCreatedAt,
+        updatedAt: baseCreatedAt,
+      },
+      {
+        id: 'addon-pending-3',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 250_000,
+        notes: 'Penawaran revisi 5 belum dibayar',
+        status: 'pending',
+        expiresAt: new Date('2026-12-01T09:00:00.000Z'),
+        paidAt: null,
+        createdAt: baseCreatedAt,
+        updatedAt: baseCreatedAt,
+      },
+    )
+    store.addonPayments.push({
+      id: 'pay-pending-3',
+      orderId: 'ord-1',
+      revisionAddonId: 'addon-pending-3',
+      status: 'pending',
+      updatedAt: baseCreatedAt,
+    })
+    store.deliveries.push({
+      id: 'del-1',
+      orderId: 'ord-1',
+      versionNumber: 1,
+      versionLabel: 'Final',
+      previewUrls: ['orders/ord-1/delivery_preview/des-1/11111111-final.webp'],
+      finalFileKeys: ['orders/ord-1/delivery_final/des-1/11111111-final.zip'],
+      designerNotes: 'Final',
+      isFinalApproved: false,
+      createdAt: baseCreatedAt,
+    })
+
+    // Mismatched ledger sum (missing addon escrow) fails with 409 CONFLICT
+    store.order.paymentReceivedAmount = 1_000_000
+    await expect(
+      approveOrderDesignLogic(clientUser, { orderId: 'ord-1' }, deps),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+
+    // Exact sum 1_350_000 releases full escrow and auto-cancels pending addon + payment
+    store.order.paymentReceivedAmount = 1_350_000
+    const approved = await approveOrderDesignLogic(
+      clientUser,
+      { orderId: 'ord-1' },
+      deps,
+    )
+    expect(approved.releasedAmount).toBe(1_350_000)
+    expect(computeDesignerLedgerSummary(store.ledgerEntries)).toEqual({
+      inEscrowBalance: 0,
+      availableBalance: 1_350_000,
+    })
+    expect(
+      store.revisionAddons.find((a) => a.id === 'addon-pending-3')?.status,
+    ).toBe('cancelled')
+    expect(
+      store.addonPayments.find((p) => p.id === 'pay-pending-3')?.status,
+    ).toBe('expired')
   })
 
   it('getOrderDetailLogic strips signedFinalUrls before completed for Client and unlocks on completed (FR-18)', async () => {
