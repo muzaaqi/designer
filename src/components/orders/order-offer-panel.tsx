@@ -17,6 +17,7 @@ import {
   MAX_OFFER_DURATION_DAYS,
   MAX_OFFER_PRICE_IDR,
   MAX_OFFER_REVISIONS,
+  STANDARD_FREE_REVISIONS,
   formatCountdownLabel,
   sendOfferInputSchema,
 } from '@/lib/schema/orders'
@@ -122,9 +123,11 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
       : ['Denah Layout 2D', 'Render 3D Utama'],
   )
   const [maxRevisionsText, setMaxRevisionsText] = useState(
-    activeOffer?.maxRevisions !== null && activeOffer?.maxRevisions !== undefined
-      ? String(activeOffer.maxRevisions)
-      : '',
+    activeOffer
+      ? activeOffer.maxRevisions !== null
+        ? String(activeOffer.maxRevisions)
+        : ''
+      : String(STANDARD_FREE_REVISIONS),
   )
   const [declineOpen, setDeclineOpen] = useState(false)
   const [rejectOpen, setRejectOpen] = useState(false)
@@ -142,10 +145,11 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
         : ['Denah Layout 2D', 'Render 3D Utama'],
     )
     setMaxRevisionsText(
-      activeOffer?.maxRevisions !== null &&
-        activeOffer?.maxRevisions !== undefined
-        ? String(activeOffer.maxRevisions)
-        : '',
+      activeOffer
+        ? activeOffer.maxRevisions !== null
+          ? String(activeOffer.maxRevisions)
+          : ''
+        : String(STANDARD_FREE_REVISIONS),
     )
     setDeclineReason('')
     setActionError(null)
@@ -588,7 +592,7 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
 
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="offer-revisions-input">
-                      Batas Revisi (Opsional)
+                      Batas Revisi Gratis (Standar {STANDARD_FREE_REVISIONS}x)
                     </Label>
                     <Input
                       id="offer-revisions-input"
@@ -600,7 +604,7 @@ export function OrderOfferPanel({ data, onMutated }: OrderOfferPanelProps) {
                       onChange={(event) =>
                         setMaxRevisionsText(event.target.value)
                       }
-                      placeholder="Kosongkan jika fleksibel"
+                      placeholder="Standar 2 (kosongkan jika fleksibel)"
                     />
                   </div>
                 </div>

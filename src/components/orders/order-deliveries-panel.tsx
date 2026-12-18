@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
+  CreditCardIcon,
   DownloadIcon,
   FileArchiveIcon,
   ImagePlusIcon,
@@ -9,9 +10,12 @@ import {
   LockIcon,
   MessageSquareWarningIcon,
   PlayIcon,
+  PlusCircleIcon,
+  RefreshCwIcon,
   SendIcon,
   Trash2Icon,
   UploadIcon,
+  XCircleIcon,
   ZoomInIcon,
 } from 'lucide-react'
 import { formatAttachmentSizeLabel } from '@/lib/schema/chat'
@@ -20,13 +24,17 @@ import {
   MAX_DELIVERY_FINAL_FILES,
   MAX_DELIVERY_NOTES_LENGTH,
   MAX_DELIVERY_PREVIEW_IMAGES,
+  MAX_REVISION_ADDON_NOTES_LENGTH,
+  MAX_REVISION_ADDON_PRICE_IDR,
   MAX_REVISION_NOTE_LENGTH,
   extractDeliveryFileName,
+  proposeExtraRevisionInputSchema,
   requestOrderRevisionInputSchema,
   resolveRevisionQuotaState,
   submitDeliveryVersionInputSchema,
 } from '@/lib/schema/deliveries'
 import type { OrderDeliveryItem } from '@/lib/schema/deliveries'
+import { formatCountdownLabel } from '@/lib/schema/orders'
 import type { OrderDetailData } from '@/lib/schema/orders'
 import {
   revokeStagedPreviewUrl,
@@ -39,11 +47,17 @@ import type {
 } from '@/lib/media/delivery-upload'
 import {
   approveOrderDesignFn,
+  cancelOrDeclineExtraRevisionFn,
+  proposeExtraRevisionFn,
   requestOrderRevisionFn,
   startOrderWorkFn,
   submitDeliveryVersionFn,
 } from '@/server/functions/deliveries'
 import { getPrivateAssetUrlFn } from '@/server/functions/media'
+import {
+  createOrReuseRevisionAddonPaymentFn,
+  reconcileRevisionAddonPaymentFn,
+} from '@/server/functions/payments'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -76,6 +90,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
@@ -93,6 +108,10 @@ type DeliveryBusyAction =
   | 'requestRevision'
   | 'approveDesign'
   | 'refreshDownload'
+  | 'proposeAddon'
+  | 'cancelAddon'
+  | 'payAddon'
+  | 'reconcileAddon'
   | null
 
 const ACTIVE_WORKSPACE_STATUSES = new Set([
@@ -267,6 +286,8 @@ export function RevisionRequestDialogBody({
 
 export interface ApproveDesignDialogBodyProps {
   offerPrice: number | null
+  baseOfferPrice?: number
+  paidRevisionAddonsTotal?: number
   errorMessage: string | null
   isSubmitting: boolean
 }
@@ -274,6 +295,8 @@ export interface ApproveDesignDialogBodyProps {
 /** Renders escrow release summary and inline error alert inside `<AlertDialogContent>`. */
 export function ApproveDesignDialogBody({
   offerPrice,
+  baseOfferPrice,
+  paidRevisionAddonsTotal = 0,
   errorMessage,
   isSubmitting,
 }: ApproveDesignDialogBodyProps) {
@@ -287,13 +310,21 @@ export function ApproveDesignDialogBody({
         </Alert>
       )}
       {offerPrice !== null && (
-        <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-foreground">
-          Nilai dana escrow yang dilepas:{' '}
-          <span className="font-semibold tabular-nums">
-            {formatBriefCurrency(offerPrice)}
-          </span>
-          {isSubmitting ? ' (sedang diproses...)' : ''}
-        </p>
+        <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-foreground">
+          <p>
+            Nilai dana escrow yang dilepas:{' '}
+            <span className="font-semibold tabular-nums">
+              {formatBriefCurrency(offerPrice)}
+            </span>
+            {isSubmitting ? ' (sedang diproses...)' : ''}
+          </p>
+          {paidRevisionAddonsTotal > 0 && baseOfferPrice !== undefined && (
+            <p className="mt-1 text-muted-foreground tabular-nums">
+              Rincian: Penawaran awal {formatBriefCurrency(baseOfferPrice)} +{' '}
+              Revisi tambahan {formatBriefCurrency(paidRevisionAddonsTotal)}
+            </p>
+          )}
+        </div>
       )}
     </div>
   )
@@ -344,6 +375,10 @@ export function OrderDeliveriesPanel({
   const [revisionError, setRevisionError] = useState<string | null>(null)
   const [approveOpen, setApproveOpen] = useState(false)
   const [approveError, setApproveError] = useState<string | null>(null)
+  const [extraAddonOpen, setExtraAddonOpen] = useState(false)
+  const [extraAddonPriceText, setExtraAddonPriceText] = useState('150000')
+  const [extraAddonNotes, setExtraAddonNotes] = useState('')
+  const [extraAddonError, setExtraAddonError] = useState<string | null>(null)
   const [zoomedPreview, setZoomedPreview] = useState<{
     url: string
     label: string
@@ -366,12 +401,61 @@ export function OrderDeliveriesPanel({
     setRevisionError(null)
     setApproveOpen(false)
     setApproveError(null)
+    setExtraAddonOpen(false)
+    setExtraAddonError(null)
     setStagedPreviews((prev) => {
       for (const item of prev) revokeStagedPreviewUrl(item.localPreviewUrl)
       return []
     })
     setStagedFinals([])
   }, [data.order.id, data.order.status, deliveries.length])
+
+  const activeRevisionAddon = data.activeRevisionAddon ?? null
+
+  useEffect(() => {
+    if (
+      isDesigner ||
+      status !== 'delivered' ||
+      !activeRevisionAddon ||
+      activeRevisionAddon.status !== 'pending' ||
+      !activeRevisionAddon.pendingPaymentInvoiceNumber
+    ) {
+      return
+    }
+
+    let cancelled = false
+    const checkNow = async () => {
+      try {
+        const res = await reconcileRevisionAddonPaymentFn({
+          data: {
+            orderId: data.order.id,
+            addonId: activeRevisionAddon.id,
+          },
+        })
+        if (!cancelled && (res.settled || res.status !== 'pending')) {
+          await onActionSuccess?.({ invalidateChat: false })
+        }
+      } catch {
+        // Non-fatal during automatic reconcile polling
+      }
+    }
+
+    void checkNow()
+    const timer = setInterval(() => {
+      void checkNow()
+    }, 5000)
+
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [
+    isDesigner,
+    status,
+    data.order.id,
+    activeRevisionAddon,
+    onActionSuccess,
+  ])
 
   useEffect(() => {
     return () => {
@@ -388,7 +472,17 @@ export function OrderDeliveriesPanel({
   const revisionQuota = resolveRevisionQuotaState({
     revisionsUsed: data.order.revisionsUsed,
     maxRevisions: data.activeOffer?.maxRevisions ?? null,
+    paidRevisionsGranted: data.order.extraRevisionsGranted ?? 0,
   })
+
+  const baseOfferPrice = data.activeOffer?.price ?? 0
+  const paidRevisionAddonsTotal = data.paidRevisionAddonsTotal ?? 0
+  const totalEscrowAmount = data.activeOffer
+    ? baseOfferPrice + paidRevisionAddonsTotal
+    : null
+  const paidAddons = (data.revisionAddons ?? []).filter(
+    (addon) => addon.status === 'paid',
+  )
 
   const canUploadDelivery =
     isDesigner && (status === 'in_progress' || status === 'revision_requested')
@@ -615,6 +709,83 @@ export function OrderDeliveriesPanel({
         setBusyAction(null)
       }
     })()
+  }
+
+  const handleProposeExtraAddon = (event: React.FormEvent) => {
+    event.preventDefault()
+    const rawPrice = Number(extraAddonPriceText.trim())
+    const parsed = proposeExtraRevisionInputSchema.safeParse({
+      orderId: data.order.id,
+      price: Number.isFinite(rawPrice) ? rawPrice : -1,
+      notes: extraAddonNotes.trim() || null,
+    })
+    if (!parsed.success) {
+      setExtraAddonError(
+        parsed.error.issues[0]?.message ||
+          'Nominal biaya revisi tambahan belum valid.',
+      )
+      return
+    }
+
+    void (async () => {
+      if (busyAction !== null) return
+      setBusyAction('proposeAddon')
+      setExtraAddonError(null)
+      try {
+        await proposeExtraRevisionFn({ data: parsed.data })
+        setExtraAddonOpen(false)
+        setExtraAddonNotes('')
+        setExtraAddonError(null)
+        await onActionSuccess?.({ invalidateChat: false })
+      } catch (err) {
+        setExtraAddonError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengirim penawaran biaya revisi tambahan.',
+        )
+      } finally {
+        setBusyAction(null)
+      }
+    })()
+  }
+
+  const handleCancelOrDeclineAddon = (addonId: string) => {
+    void runMutation('cancelAddon', async () => {
+      await cancelOrDeclineExtraRevisionFn({
+        data: { orderId: data.order.id, addonId },
+      })
+    })
+  }
+
+  const handlePayRevisionAddon = (addonId: string) => {
+    void (async () => {
+      if (busyAction !== null) return
+      setBusyAction('payAddon')
+      setActionError(null)
+      try {
+        const res = await createOrReuseRevisionAddonPaymentFn({
+          data: { orderId: data.order.id, addonId },
+        })
+        if (typeof window !== 'undefined') {
+          window.location.assign(res.paymentUrl)
+        }
+      } catch (err) {
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal membuat tautan pembayaran revisi tambahan DOKU.',
+        )
+        setBusyAction(null)
+      }
+    })()
+  }
+
+  const handleReconcileRevisionAddon = (addonId: string) => {
+    void runMutation('reconcileAddon', async () => {
+      await reconcileRevisionAddonPaymentFn({
+        data: { orderId: data.order.id, addonId },
+      })
+    })
   }
 
   return (
@@ -912,19 +1083,267 @@ export function OrderDeliveriesPanel({
             </form>
           )}
 
+          {isDesigner &&
+            status === 'delivered' &&
+            revisionQuota.isExhausted && (
+              <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4">
+                {activeRevisionAddon ? (
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-foreground">
+                            Penawaran Revisi Tambahan Menunggu Klien
+                          </span>
+                          <Badge variant="secondary">
+                            {formatBriefCurrency(activeRevisionAddon.price)}
+                          </Badge>
+                        </div>
+                        {activeRevisionAddon.notes && (
+                          <p className="text-xs text-muted-foreground">
+                            {activeRevisionAddon.notes}
+                          </p>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          {formatCountdownLabel(activeRevisionAddon.expiresAt) ||
+                            'Menunggu pembayaran klien'}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busyAction !== null}
+                        onClick={() =>
+                          handleCancelOrDeclineAddon(activeRevisionAddon.id)
+                        }
+                      >
+                        <XCircleIcon data-icon="inline-start" />
+                        Batalkan Penawaran Revisi
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col gap-1">
+                      <p className="text-sm font-medium text-foreground">
+                        Kuota revisi pesanan telah terpakai penuh
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {revisionQuota.summaryLabel}. Jika klien membutuhkan
+                        revisi tambahan, ajukan biaya per 1x revisi agar dibayar
+                        aman melalui escrow DOKU.
+                      </p>
+                    </div>
+
+                    <Dialog
+                      open={extraAddonOpen}
+                      onOpenChange={(open) => {
+                        setExtraAddonOpen(open)
+                        if (!open) setExtraAddonError(null)
+                      }}
+                    >
+                      <DialogTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={busyAction !== null}
+                          >
+                            <PlusCircleIcon data-icon="inline-start" />
+                            Ajukan Biaya Revisi Tambahan
+                          </Button>
+                        }
+                      />
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>
+                            Ajukan Biaya Revisi Tambahan (+1 Kuota)
+                          </DialogTitle>
+                          <DialogDescription>
+                            Setelah klien membayar tagihan DOKU, dana masuk ke
+                            escrow dan kuota revisi bertambah +1 kali.
+                          </DialogDescription>
+                        </DialogHeader>
+
+                        <form
+                          onSubmit={handleProposeExtraAddon}
+                          className="flex flex-col gap-4"
+                        >
+                          {extraAddonError && (
+                            <Alert variant="destructive">
+                              <AlertCircleIcon />
+                              <AlertTitle>
+                                Penawaran revisi belum dapat dikirim
+                              </AlertTitle>
+                              <AlertDescription>
+                                {extraAddonError}
+                              </AlertDescription>
+                            </Alert>
+                          )}
+
+                          <div className="flex flex-col gap-1.5">
+                            <Label htmlFor="extra-addon-price-input">
+                              Biaya Revisi Tambahan (Rp)
+                            </Label>
+                            <Input
+                              id="extra-addon-price-input"
+                              type="number"
+                              min={1}
+                              max={MAX_REVISION_ADDON_PRICE_IDR}
+                              step={1}
+                              value={extraAddonPriceText}
+                              disabled={busyAction === 'proposeAddon'}
+                              onChange={(event) => {
+                                setExtraAddonPriceText(event.target.value)
+                                if (extraAddonError) setExtraAddonError(null)
+                              }}
+                              required
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1.5">
+                            <Label htmlFor="extra-addon-notes-input">
+                              Cakupan Revisi Tambahan (Opsional)
+                            </Label>
+                            <Textarea
+                              id="extra-addon-notes-input"
+                              rows={3}
+                              maxLength={MAX_REVISION_ADDON_NOTES_LENGTH}
+                              value={extraAddonNotes}
+                              disabled={busyAction === 'proposeAddon'}
+                              onChange={(event) =>
+                                setExtraAddonNotes(event.target.value)
+                              }
+                              placeholder="Contoh: Penyesuaian material kabinet dan 2 sudut render baru."
+                            />
+                          </div>
+
+                          <DialogFooter>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={busyAction === 'proposeAddon'}
+                              onClick={() => {
+                                setExtraAddonOpen(false)
+                                setExtraAddonError(null)
+                              }}
+                            >
+                              Batal
+                            </Button>
+                            <Button
+                              type="submit"
+                              disabled={busyAction === 'proposeAddon'}
+                            >
+                              {busyAction === 'proposeAddon' ? (
+                                <LoaderCircleIcon
+                                  data-icon="inline-start"
+                                  className="animate-spin"
+                                />
+                              ) : null}
+                              Kirim Tagihan Revisi
+                            </Button>
+                          </DialogFooter>
+                        </form>
+                      </DialogContent>
+                    </Dialog>
+                  </div>
+                )}
+              </div>
+            )}
+
           {canClientDecide && (
             <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4">
-              {revisionQuota.isExhausted && (
-                <Alert>
-                  <MessageSquareWarningIcon />
-                  <AlertTitle>Kuota revisi habis</AlertTitle>
-                  <AlertDescription>
-                    Batas revisi pada penawaran ({revisionQuota.maxRevisions}{' '}
-                    kali) telah tercapai. Anda masih dapat berdiskusi melalui
-                    Chat atau langsung menyetujui desain untuk membuka file
-                    final.
-                  </AlertDescription>
-                </Alert>
+              {activeRevisionAddon ? (
+                <div className="flex flex-col gap-3 rounded-md border border-border bg-card p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground">
+                          Penawaran Revisi Tambahan (+1 Kuota)
+                        </span>
+                        <Badge variant="default">
+                          {formatBriefCurrency(activeRevisionAddon.price)}
+                        </Badge>
+                      </div>
+                      {activeRevisionAddon.notes && (
+                        <p className="text-xs text-muted-foreground">
+                          {activeRevisionAddon.notes}
+                        </p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        {formatCountdownLabel(activeRevisionAddon.expiresAt) ||
+                          'Berlaku 24 jam'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        handlePayRevisionAddon(activeRevisionAddon.id)
+                      }
+                    >
+                      {busyAction === 'payAddon' ? (
+                        <LoaderCircleIcon
+                          data-icon="inline-start"
+                          className="animate-spin"
+                        />
+                      ) : (
+                        <CreditCardIcon data-icon="inline-start" />
+                      )}
+                      Bayar Revisi Tambahan
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        handleReconcileRevisionAddon(activeRevisionAddon.id)
+                      }
+                    >
+                      {busyAction === 'reconcileAddon' ? (
+                        <LoaderCircleIcon
+                          data-icon="inline-start"
+                          className="animate-spin"
+                        />
+                      ) : (
+                        <RefreshCwIcon data-icon="inline-start" />
+                      )}
+                      Cek Status Pembayaran
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        handleCancelOrDeclineAddon(activeRevisionAddon.id)
+                      }
+                    >
+                      Tolak
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                revisionQuota.isExhausted && (
+                  <Alert>
+                    <MessageSquareWarningIcon />
+                    <AlertTitle>Kuota revisi habis</AlertTitle>
+                    <AlertDescription>
+                      Batas revisi ({revisionQuota.maxRevisions} kali) telah
+                      tercapai. Jika masih memerlukan revisi, diskusikan lewat
+                      Chat agar desainer mengajukan biaya revisi tambahan, atau
+                      langsung setujui desain untuk membuka file final.
+                    </AlertDescription>
+                  </Alert>
+                )
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1011,14 +1430,16 @@ export function OrderDeliveriesPanel({
                           Setujui hasil desain sekarang?
                         </AlertDialogTitle>
                         <AlertDialogDescription>
-                          {data.activeOffer
-                            ? `Menyetujui desain akan menyelesaikan pesanan, melepaskan dana escrow sebesar ${formatBriefCurrency(data.activeOffer.price)} ke saldo desainer, dan membuka unduhan file resolusi penuh secara permanen.`
+                          {totalEscrowAmount !== null
+                            ? `Menyetujui desain akan menyelesaikan pesanan, melepaskan total dana escrow sebesar ${formatBriefCurrency(totalEscrowAmount)} ke saldo desainer, dan membuka unduhan file resolusi penuh secara permanen.`
                             : 'Menyetujui desain akan menyelesaikan pesanan, melepaskan dana escrow ke desainer, dan membuka unduhan file resolusi penuh.'}
                         </AlertDialogDescription>
                       </AlertDialogHeader>
 
                       <ApproveDesignDialogBody
-                        offerPrice={data.activeOffer?.price ?? null}
+                        offerPrice={totalEscrowAmount}
+                        baseOfferPrice={baseOfferPrice}
+                        paidRevisionAddonsTotal={paidRevisionAddonsTotal}
                         errorMessage={approveError}
                         isSubmitting={busyAction === 'approveDesign'}
                       />
@@ -1047,6 +1468,17 @@ export function OrderDeliveriesPanel({
                   </AlertDialog>
                 </div>
               </div>
+            </div>
+          )}
+
+          {paidAddons.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+              <span>
+                Revisi tambahan berbayar terverifikasi: {paidAddons.length}x
+              </span>
+              <span className="font-medium text-foreground tabular-nums">
+                Total addon escrow: {formatBriefCurrency(paidRevisionAddonsTotal)}
+              </span>
             </div>
           )}
 

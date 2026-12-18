@@ -1717,7 +1717,42 @@ function makeOrderDetailFixture(overrides?: {
     | 'revision_requested'
     | 'completed'
   revisionsUsed?: number
+  extraRevisionsGranted?: number
   maxRevisions?: number | null
+  offerPrice?: number
+  paidRevisionAddonsTotal?: number
+  activeRevisionAddon?: {
+    id: string
+    orderId: string
+    designerId: string
+    price: number
+    notes: string | null
+    status: 'pending' | 'paid' | 'declined' | 'expired' | 'cancelled'
+    expiresAt: string
+    paidAt: string | null
+    createdAt: string
+    updatedAt: string
+    pendingPaymentInvoiceNumber?: string | null
+    pendingPaymentUrl?: string | null
+    pendingPaymentExpiresAt?: string | null
+    pendingPaymentStatus?: 'pending' | 'paid' | 'expired' | 'failed' | null
+  } | null
+  revisionAddons?: Array<{
+    id: string
+    orderId: string
+    designerId: string
+    price: number
+    notes: string | null
+    status: 'pending' | 'paid' | 'declined' | 'expired' | 'cancelled'
+    expiresAt: string
+    paidAt: string | null
+    createdAt: string
+    updatedAt: string
+    pendingPaymentInvoiceNumber?: string | null
+    pendingPaymentUrl?: string | null
+    pendingPaymentExpiresAt?: string | null
+    pendingPaymentStatus?: 'pending' | 'paid' | 'expired' | 'failed' | null
+  }>
   deliveries?: Array<{
     id: string
     orderId: string
@@ -1769,6 +1804,7 @@ function makeOrderDetailFixture(overrides?: {
       completedAt:
         status === 'completed' ? '2026-11-30T11:00:00.000Z' : null,
       revisionsUsed: overrides?.revisionsUsed ?? 0,
+      extraRevisionsGranted: overrides?.extraRevisionsGranted ?? 0,
       createdAt: '2026-11-28T09:00:00.000Z',
       updatedAt: '2026-11-30T09:00:00.000Z',
     },
@@ -1795,7 +1831,7 @@ function makeOrderDetailFixture(overrides?: {
         id: 'off-1',
         orderId: 'ord-1',
         designerId: 'des-1',
-        price: 5_000_000,
+        price: overrides?.offerPrice ?? 5_000_000,
         durationDays: 5,
         deliverables: ['Denah 2D', 'Render 3D'],
         maxRevisions:
@@ -1809,7 +1845,7 @@ function makeOrderDetailFixture(overrides?: {
       id: 'off-1',
       orderId: 'ord-1',
       designerId: 'des-1',
-      price: 5_000_000,
+      price: overrides?.offerPrice ?? 5_000_000,
       durationDays: 5,
       deliverables: ['Denah 2D', 'Render 3D'],
       maxRevisions:
@@ -1821,6 +1857,9 @@ function makeOrderDetailFixture(overrides?: {
     messagesPreview: [],
     deliveries: overrides?.deliveries ?? [],
     review: overrides?.review ?? null,
+    revisionAddons: overrides?.revisionAddons ?? [],
+    activeRevisionAddon: overrides?.activeRevisionAddon ?? null,
+    paidRevisionAddonsTotal: overrides?.paidRevisionAddonsTotal ?? 0,
   })
 }
 
@@ -1996,6 +2035,108 @@ describe('Task 4: Delivery Workspace UI & Verified Review Panel', () => {
     expect(reviewedHtml).toContain('Hasil sangat rapi dan komunikasi responsif.')
     expect(reviewedHtml).not.toContain('Kirim Ulasan')
     expect(reviewedHtml).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+  })
+
+  it('renders Designer extra revision proposal CTA, Client DOKU payment card, and unlocked +1 revision + total escrow release', () => {
+    const sampleDelivery = {
+      id: 'del-1',
+      orderId: 'ord-1',
+      versionNumber: 1,
+      versionLabel: 'v1',
+      previewKeys: ['orders/ord-1/delivery_preview/des-1/11111111-render.webp'],
+      signedPreviewUrls: [
+        'https://signed.example.com/orders/ord-1/delivery_preview/des-1/11111111-render.webp',
+      ],
+      finalFileKeys: ['orders/ord-1/delivery_final/des-1/11111111-paket.zip'],
+      signedFinalUrls: [],
+      designerNotes: 'Render konsep ruang keluarga.',
+      isFinalApproved: false,
+      createdAt: '2026-11-30T09:00:00.000Z',
+    }
+
+    const designerExhaustedHtml = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'designer',
+          status: 'delivered',
+          revisionsUsed: 2,
+          maxRevisions: 2,
+          deliveries: [sampleDelivery],
+        }),
+      }),
+    )
+    expect(designerExhaustedHtml).toContain('Ajukan Biaya Revisi Tambahan')
+    expect(designerExhaustedHtml).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+
+    const pendingAddon = {
+      id: 'addon-1',
+      orderId: 'ord-1',
+      designerId: 'des-1',
+      price: 150_000,
+      notes: 'Penyesuaian pencahayaan plafon',
+      status: 'pending' as const,
+      expiresAt: '2026-12-01T12:00:00.000Z',
+      paidAt: null,
+      createdAt: '2026-11-30T12:00:00.000Z',
+      updatedAt: '2026-11-30T12:00:00.000Z',
+      pendingPaymentInvoiceNumber: 'DSNREV01',
+      pendingPaymentUrl: 'https://sandbox.doku.com/checkout/rev-01',
+      pendingPaymentExpiresAt: '2026-12-01T12:00:00.000Z',
+      pendingPaymentStatus: 'pending' as const,
+    }
+
+    const clientPendingAddonHtml = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'client',
+          status: 'delivered',
+          revisionsUsed: 2,
+          maxRevisions: 2,
+          deliveries: [sampleDelivery],
+          activeRevisionAddon: pendingAddon,
+          revisionAddons: [pendingAddon],
+        }),
+      }),
+    )
+    expect(clientPendingAddonHtml).toContain('150.000')
+    expect(clientPendingAddonHtml).toContain('Penyesuaian pencahayaan plafon')
+    expect(clientPendingAddonHtml).toContain('Bayar Revisi Tambahan')
+    expect(clientPendingAddonHtml).toContain('Cek Status Pembayaran')
+    expect(clientPendingAddonHtml).toContain('Tolak')
+    expect(clientPendingAddonHtml).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u)
+
+    const clientUnlockedHtml = renderDeliveriesWithRouter(
+      createElement(OrderDeliveriesPanel, {
+        data: makeOrderDetailFixture({
+          role: 'client',
+          status: 'delivered',
+          revisionsUsed: 2,
+          maxRevisions: 2,
+          extraRevisionsGranted: 1,
+          offerPrice: 1_000_000,
+          paidRevisionAddonsTotal: 150_000,
+          deliveries: [sampleDelivery],
+        }),
+      }),
+    )
+    expect(clientUnlockedHtml).toContain('2 gratis + 1 berbayar')
+    const unlockedRevisionBtn = findButtonTagForLabel(
+      clientUnlockedHtml,
+      'Minta Revisi',
+    )
+    expect(unlockedRevisionBtn).not.toContain(' disabled=""')
+
+    const approveBreakdownHtml = renderDeliveriesWithRouter(
+      createElement(ApproveDesignDialogBody, {
+        offerPrice: 1_150_000,
+        baseOfferPrice: 1_000_000,
+        paidRevisionAddonsTotal: 150_000,
+        errorMessage: null,
+        isSubmitting: false,
+      }),
+    )
+    expect(approveBreakdownHtml).toContain('1.150.000')
+    expect(approveBreakdownHtml).toContain('150.000')
   })
 })
 

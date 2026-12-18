@@ -1235,6 +1235,8 @@ describe('Task 4: /orders/$orderId Workspace Components', () => {
     )
     expect(appliedDesignerHtml).toContain('Kirim Penawaran')
     expect(appliedDesignerHtml).toContain('Tolak Brief')
+    expect(appliedDesignerHtml).toContain('name="maxRevisions"')
+    expect(appliedDesignerHtml).toContain('value="2"')
 
     const offeredDesignerHtml = renderOrdersWithRouter(
       createElement(OrderDetailView, {

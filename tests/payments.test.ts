@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { getRouter } from '@/router'
 import type { SessionUser } from '@/lib/schema/auth'
+import type { PaymentTx } from '@/server/services/payments'
 import { ledgerEntries, orders, payments } from '@/server/db/schema/index'
 import {
   PAYMENT_VALIDITY_WINDOW_MS,
@@ -1864,10 +1865,7 @@ describe('Paid Extra Revision DOKU Payment, Webhook & Check Status Settlement', 
         designerName: 'Nadia Studio',
         designerProfileId: 'prof-1',
         roomCategory: 'living_room' as const,
-        status: (overrides?.orderStatus ?? 'delivered') as
-          | 'delivered'
-          | 'in_progress'
-          | 'completed',
+        status: overrides?.orderStatus ?? 'delivered',
         activeOfferId: 'off-1',
         paymentExpiresAt: null,
         extraRevisionsGranted: 0,
@@ -1919,10 +1917,8 @@ describe('Paid Extra Revision DOKU Payment, Webhook & Check Status Settlement', 
       }>,
     }
 
-    const runInTransaction = async <T>(
-      fn: (tx: import('@/server/services/payments').PaymentTx) => Promise<T>,
-    ) => {
-      const tx: import('@/server/services/payments').PaymentTx = {
+    const runInTransaction = async <T>(fn: (tx: PaymentTx) => Promise<T>) => {
+      const tx: PaymentTx = {
         findLockedOrderById: async (orderId) =>
           orderId === state.order.id ? { ...state.order } : null,
         findLockedOfferById: async () => null,
