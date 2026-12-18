@@ -1,7 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
 import {
   createOrderPaymentInputSchema,
+  createRevisionAddonPaymentInputSchema,
   reconcileOrderPaymentInputSchema,
+  reconcileRevisionAddonPaymentInputSchema,
 } from '@/lib/schema/payments'
 
 async function rethrowPaymentDomainError(err: unknown): Promise<never> {
@@ -59,6 +61,42 @@ export const reconcileOrderPaymentFn = createServerFn({ method: 'POST' })
         reconcile: true,
         forceReconcile: true,
       })
+    } catch (err) {
+      return rethrowPaymentDomainError(err)
+    }
+  })
+
+export const createOrReuseRevisionAddonPaymentFn = createServerFn({
+  method: 'POST',
+})
+  .validator((data: unknown) =>
+    createRevisionAddonPaymentInputSchema.parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { getRequestHeaders } = await import('@tanstack/react-start/server')
+    const { createOrReuseRevisionAddonPayment } = await import(
+      '@/server/services/payments.ts'
+    )
+    try {
+      return await createOrReuseRevisionAddonPayment(getRequestHeaders(), data)
+    } catch (err) {
+      return rethrowPaymentDomainError(err)
+    }
+  })
+
+export const reconcileRevisionAddonPaymentFn = createServerFn({
+  method: 'POST',
+})
+  .validator((data: unknown) =>
+    reconcileRevisionAddonPaymentInputSchema.parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { getRequestHeaders } = await import('@tanstack/react-start/server')
+    const { reconcileRevisionAddonPayment } = await import(
+      '@/server/services/payments.ts'
+    )
+    try {
+      return await reconcileRevisionAddonPayment(getRequestHeaders(), data)
     } catch (err) {
       return rethrowPaymentDomainError(err)
     }

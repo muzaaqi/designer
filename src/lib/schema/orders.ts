@@ -466,7 +466,7 @@ export const orderDetailDataSchema = z.object({
     paymentExpiresAt: z.string().nullable().optional(),
     completedAt: z.string().nullable(),
     revisionsUsed: z.number().int().nonnegative(),
-    extraRevisionsGranted: z.number().int().nonnegative().optional().default(0),
+    extraRevisionsGranted: z.number().int().nonnegative().optional(),
     createdAt: z.string().min(1),
     updatedAt: z.string().min(1),
   }),
@@ -476,9 +476,9 @@ export const orderDetailDataSchema = z.object({
   messagesPreview: z.array(orderMessagePreviewSchema),
   deliveries: z.array(orderDeliveryItemSchema).optional(),
   review: orderReviewItemSchema.nullable().optional(),
-  revisionAddons: z.array(orderRevisionAddonItemSchema).optional().default([]),
-  activeRevisionAddon: orderRevisionAddonItemSchema.nullable().optional().default(null),
-  paidRevisionAddonsTotal: z.number().int().nonnegative().optional().default(0),
+  revisionAddons: z.array(orderRevisionAddonItemSchema).optional(),
+  activeRevisionAddon: orderRevisionAddonItemSchema.nullable().optional(),
+  paidRevisionAddonsTotal: z.number().int().nonnegative().optional(),
 })
 export type OrderDetailData = z.infer<typeof orderDetailDataSchema>
 

@@ -1846,3 +1846,522 @@ describe('Final Review Fixes (Important Findings)', () => {
     expect(lockOrder).toEqual(['lookup-invoice', 'lock-order', 'lock-payment'])
   })
 })
+
+describe('Paid Extra Revision DOKU Payment, Webhook & Check Status Settlement', () => {
+  const makeStatefulRevisionPaymentEnv = (overrides?: {
+    orderStatus?: 'delivered' | 'in_progress' | 'completed'
+    addonStatus?: 'pending' | 'paid' | 'expired' | 'cancelled'
+    addonExpiresAt?: Date
+  }) => {
+    const futureExpiry = new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000)
+    const state = {
+      order: {
+        id: 'ord-1',
+        clientId: 'cli-1',
+        clientName: 'Sinta Client',
+        clientEmail: 'client@example.com',
+        designerId: 'des-1',
+        designerName: 'Nadia Studio',
+        designerProfileId: 'prof-1',
+        roomCategory: 'living_room' as const,
+        status: (overrides?.orderStatus ?? 'delivered') as
+          | 'delivered'
+          | 'in_progress'
+          | 'completed',
+        activeOfferId: 'off-1',
+        paymentExpiresAt: null,
+        extraRevisionsGranted: 0,
+        updatedAt: BASE_NOW,
+        createdAt: BASE_NOW,
+      },
+      addon: {
+        id: 'addon-1',
+        orderId: 'ord-1',
+        designerId: 'des-1',
+        price: 150_000,
+        notes: 'Tambahan render sudut dapur',
+        status: (overrides?.addonStatus ?? 'pending') as
+          | 'pending'
+          | 'paid'
+          | 'declined'
+          | 'expired'
+          | 'cancelled',
+        expiresAt: overrides?.addonExpiresAt ?? futureExpiry,
+        paidAt: null as Date | null,
+        createdAt: BASE_NOW,
+        updatedAt: BASE_NOW,
+      },
+      payments: [] as Array<{
+        id: string
+        orderId: string
+        offerId: string
+        revisionAddonId: string | null
+        invoiceNumber: string
+        amount: number
+        dokuPaymentUrl: string | null
+        dokuSessionId: string | null
+        paymentMethod: string | null
+        status: 'pending' | 'paid' | 'expired' | 'failed'
+        expiresAt: Date | null
+        paidAt: Date | null
+        rawNotification: string | null
+        createdAt: Date
+        updatedAt: Date
+      }>,
+      ledgerEntries: [] as Array<{
+        orderId: string
+        designerId: string
+        entryType: 'payment_received' | 'escrow_release'
+        referenceId: string | null
+        amount: number
+        notes: string
+        createdAt: Date
+      }>,
+    }
+
+    const runInTransaction = async <T>(
+      fn: (tx: import('@/server/services/payments').PaymentTx) => Promise<T>,
+    ) => {
+      const tx: import('@/server/services/payments').PaymentTx = {
+        findLockedOrderById: async (orderId) =>
+          orderId === state.order.id ? { ...state.order } : null,
+        findLockedOfferById: async () => null,
+        findPendingPaymentByOrder: async (orderId) =>
+          state.payments.find(
+            (p) =>
+              p.orderId === orderId &&
+              p.revisionAddonId === null &&
+              p.status === 'pending',
+          ) ?? null,
+        findOrderIdByInvoiceNumber: async (inv) =>
+          state.payments.find((p) => p.invoiceNumber === inv)?.orderId ?? null,
+        findLockedPaymentByInvoice: async (inv) => {
+          const found = state.payments.find((p) => p.invoiceNumber === inv)
+          return found ? { ...found } : null
+        },
+        findLockedRevisionAddonById: async (addonId) =>
+          addonId === state.addon.id ? { ...state.addon } : null,
+        findPendingPaymentByRevisionAddon: async (addonId) =>
+          state.payments.find(
+            (p) => p.revisionAddonId === addonId && p.status === 'pending',
+          ) ?? null,
+        markOrderAndPendingPaymentsExpired: async () => {},
+        insertPendingPayment: async (data) => {
+          const rec = {
+            id: `pay-${state.payments.length + 1}`,
+            orderId: data.orderId,
+            offerId: data.offerId,
+            revisionAddonId: data.revisionAddonId ?? null,
+            invoiceNumber: data.invoiceNumber,
+            amount: data.amount,
+            dokuPaymentUrl: data.dokuPaymentUrl,
+            dokuSessionId: data.dokuSessionId,
+            paymentMethod: null,
+            status: 'pending' as const,
+            expiresAt: data.expiresAt,
+            paidAt: null,
+            rawNotification: null,
+            createdAt: BASE_NOW,
+            updatedAt: BASE_NOW,
+          }
+          state.payments.push(rec)
+          return rec
+        },
+        markPaymentPaid: async (paymentId, patch) => {
+          const target = state.payments.find((p) => p.id === paymentId)
+          if (target) {
+            target.status = 'paid'
+            target.paidAt = patch.paidAt
+            target.paymentMethod = patch.paymentMethod
+            target.rawNotification = patch.rawNotification
+            target.updatedAt = patch.updatedAt
+          }
+        },
+        markPaymentExpired: async (paymentId, patch) => {
+          const target = state.payments.find((p) => p.id === paymentId)
+          if (target) {
+            target.status = 'expired'
+            target.rawNotification = patch.rawNotification
+            target.updatedAt = patch.updatedAt
+          }
+        },
+        updatePaymentNotificationOnly: async (paymentId, patch) => {
+          const target = state.payments.find((p) => p.id === paymentId)
+          if (target) {
+            target.rawNotification = patch.rawNotification
+            target.updatedAt = patch.updatedAt
+          }
+        },
+        updateOrderToConsultation: async () => {},
+        markRevisionAddonPaid: async (addonId, now) => {
+          if (state.addon.id === addonId && state.addon.status === 'pending') {
+            state.addon.status = 'paid'
+            state.addon.paidAt = now
+            state.addon.updatedAt = now
+          }
+        },
+        markRevisionAddonExpired: async (addonId, now) => {
+          if (state.addon.id === addonId && state.addon.status === 'pending') {
+            state.addon.status = 'expired'
+            state.addon.updatedAt = now
+          }
+        },
+        incrementOrderExtraRevisionsGranted: async (orderId, now) => {
+          if (state.order.id === orderId) {
+            state.order.extraRevisionsGranted += 1
+            state.order.updatedAt = now
+          }
+        },
+        insertPaymentReceivedLedger: async (data) => {
+          const refId = data.referenceId ?? null
+          const exists = state.ledgerEntries.some((e) =>
+            refId === null
+              ? e.orderId === data.orderId &&
+                e.referenceId === null &&
+                e.entryType === 'payment_received'
+              : e.referenceId === refId && e.entryType === 'payment_received',
+          )
+          if (!exists) {
+            state.ledgerEntries.push({
+              orderId: data.orderId,
+              designerId: data.designerId,
+              entryType: 'payment_received',
+              referenceId: refId,
+              amount: data.amount,
+              notes: data.notes,
+              createdAt: data.createdAt,
+            })
+          }
+        },
+      }
+      return fn(tx)
+    }
+
+    return { state, runInTransaction }
+  }
+
+  test('createOrReuseRevisionAddonPaymentLogic enforces client/status/addon guards and creates/reuses DOKU invoice', async () => {
+    const { createOrReuseRevisionAddonPaymentLogic } = await import(
+      '@/server/services/payments'
+    )
+
+    const designerUser: SessionUser = {
+      id: 'des-1',
+      email: 'designer@example.com',
+      name: 'Nadia Studio',
+      image: null,
+      role: 'designer',
+    }
+
+    await expect(
+      createOrReuseRevisionAddonPaymentLogic(
+        designerUser,
+        { orderId: 'ord-1', addonId: 'addon-1' },
+        { isDbConfigured: () => true },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    const wrongStatus = makeStatefulRevisionPaymentEnv({
+      orderStatus: 'in_progress',
+    })
+    await expect(
+      createOrReuseRevisionAddonPaymentLogic(
+        clientUser,
+        { orderId: 'ord-1', addonId: 'addon-1' },
+        {
+          isDbConfigured: () => true,
+          runInTransaction: wrongStatus.runInTransaction,
+          now: () => BASE_NOW,
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+
+    const expiredEnv = makeStatefulRevisionPaymentEnv({
+      addonExpiresAt: new Date(BASE_NOW.getTime() - 1000),
+    })
+    await expect(
+      createOrReuseRevisionAddonPaymentLogic(
+        clientUser,
+        { orderId: 'ord-1', addonId: 'addon-1' },
+        {
+          isDbConfigured: () => true,
+          runInTransaction: expiredEnv.runInTransaction,
+          now: () => BASE_NOW,
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+    expect(expiredEnv.state.addon.status).toBe('expired')
+
+    const { state, runInTransaction } = makeStatefulRevisionPaymentEnv()
+    let capturedCallback = ''
+    let dokuCalls = 0
+
+    const created = await createOrReuseRevisionAddonPaymentLogic(
+      clientUser,
+      { orderId: 'ord-1', addonId: 'addon-1' },
+      {
+        isDbConfigured: () => true,
+        getAppBaseUrl: () => 'https://ruangdesain.example.com',
+        runInTransaction,
+        generateInvoiceNumber: () => 'DSNREV001',
+        createCheckoutInvoice: async (params) => {
+          dokuCalls += 1
+          capturedCallback = params.callbackUrl
+          expect(params.amount).toBe(150_000)
+          return {
+            invoiceNumber: params.invoiceNumber,
+            paymentUrl: 'https://sandbox.doku.com/checkout-link-v2/rev-1',
+            sessionId: 'sess-rev-1',
+            expiresAt: new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000),
+          }
+        },
+        now: () => BASE_NOW,
+      },
+    )
+
+    expect(dokuCalls).toBe(1)
+    expect(capturedCallback).toBe(
+      'https://ruangdesain.example.com/orders/ord-1?revisionPayment=1',
+    )
+    expect(created).toMatchObject({
+      orderId: 'ord-1',
+      addonId: 'addon-1',
+      invoiceNumber: 'DSNREV001',
+      amount: 150_000,
+      reused: false,
+    })
+    expect(state.payments[0]?.revisionAddonId).toBe('addon-1')
+
+    const reused = await createOrReuseRevisionAddonPaymentLogic(
+      clientUser,
+      { orderId: 'ord-1', addonId: 'addon-1' },
+      {
+        isDbConfigured: () => true,
+        getAppBaseUrl: () => 'https://ruangdesain.example.com',
+        runInTransaction,
+        createCheckoutInvoice: async () => {
+          throw new Error('Should reuse existing pending invoice')
+        },
+        now: () => BASE_NOW,
+      },
+    )
+    expect(reused.reused).toBe(true)
+    expect(reused.invoiceNumber).toBe('DSNREV001')
+  })
+
+  test('processDokuWebhookLogic settles revision addon idempotently, rejects late completed webhook, and handles expired', async () => {
+    const { processDokuWebhookLogic, createOrReuseRevisionAddonPaymentLogic } =
+      await import('@/server/services/payments')
+
+    const { state, runInTransaction } = makeStatefulRevisionPaymentEnv()
+    await createOrReuseRevisionAddonPaymentLogic(
+      clientUser,
+      { orderId: 'ord-1', addonId: 'addon-1' },
+      {
+        isDbConfigured: () => true,
+        getAppBaseUrl: () => 'https://ruangdesain.example.com',
+        runInTransaction,
+        generateInvoiceNumber: () => 'DSNREV002',
+        createCheckoutInvoice: async (params) => ({
+          invoiceNumber: params.invoiceNumber,
+          paymentUrl: 'https://sandbox.doku.com/checkout-link-v2/rev-2',
+          sessionId: 'sess-rev-2',
+          expiresAt: new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000),
+        }),
+        now: () => BASE_NOW,
+      },
+    )
+
+    const settleRes = await processDokuWebhookLogic(
+      {},
+      '{"ok":true}',
+      {
+        isDbConfigured: () => true,
+        runInTransaction,
+        now: () => BASE_NOW,
+        verifyWebhook: (_h, rawBody) => ({
+          invoiceNumber: 'DSNREV002',
+          hintOrderId: 'ord-1',
+          amount: 150_000,
+          status: 'paid',
+          transactionStatus: 'SUCCESS',
+          paymentMethod: 'QRIS_DOKU',
+          rawBody,
+        }),
+      },
+    )
+    expect(settleRes.httpStatus).toBe(200)
+    expect(settleRes.body.status).toBe('settled')
+    expect(state.order.status).toBe('delivered')
+    expect(state.order.extraRevisionsGranted).toBe(1)
+    expect(state.addon.status).toBe('paid')
+    expect(state.payments[0]?.status).toBe('paid')
+    expect(state.ledgerEntries).toHaveLength(1)
+    expect(state.ledgerEntries[0]?.referenceId).toBe('addon-1')
+    expect(state.ledgerEntries[0]?.amount).toBe(150_000)
+
+    // Replay webhook -> idempotent without double-granting quota or ledger
+    const replayRes = await processDokuWebhookLogic(
+      {},
+      '{"ok":true}',
+      {
+        isDbConfigured: () => true,
+        runInTransaction,
+        now: () => BASE_NOW,
+        verifyWebhook: (_h, rawBody) => ({
+          invoiceNumber: 'DSNREV002',
+          hintOrderId: 'ord-1',
+          amount: 150_000,
+          status: 'paid',
+          transactionStatus: 'SUCCESS',
+          rawBody,
+        }),
+      },
+    )
+    expect(replayRes.httpStatus).toBe(200)
+    expect(replayRes.body.status).toBe('already_processed')
+    expect(state.order.extraRevisionsGranted).toBe(1)
+    expect(state.ledgerEntries).toHaveLength(1)
+
+    // Late webhook after order completed -> rejected_terminal_order
+    const completedEnv = makeStatefulRevisionPaymentEnv({
+      orderStatus: 'completed',
+    })
+    completedEnv.state.payments.push({
+      id: 'pay-late',
+      orderId: 'ord-1',
+      offerId: 'off-1',
+      revisionAddonId: 'addon-1',
+      invoiceNumber: 'DSNLATE01',
+      amount: 150_000,
+      dokuPaymentUrl: 'https://sandbox.doku.com/late-rev',
+      dokuSessionId: 'sess-late-rev',
+      paymentMethod: null,
+      status: 'pending',
+      expiresAt: new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000),
+      paidAt: null,
+      rawNotification: null,
+      createdAt: BASE_NOW,
+      updatedAt: BASE_NOW,
+    })
+    const lateRes = await processDokuWebhookLogic(
+      {},
+      '{"late":true}',
+      {
+        isDbConfigured: () => true,
+        runInTransaction: completedEnv.runInTransaction,
+        now: () => BASE_NOW,
+        verifyWebhook: (_h, rawBody) => ({
+          invoiceNumber: 'DSNLATE01',
+          hintOrderId: 'ord-1',
+          amount: 150_000,
+          status: 'paid',
+          transactionStatus: 'SUCCESS',
+          rawBody,
+        }),
+      },
+    )
+    expect(lateRes.httpStatus).toBe(200)
+    expect(lateRes.body.status).toBe('rejected_terminal_order')
+    expect(completedEnv.state.order.extraRevisionsGranted).toBe(0)
+    expect(completedEnv.state.ledgerEntries).toHaveLength(0)
+
+    // Expired webhook marks payment & addon expired without changing order.status
+    const expEnv = makeStatefulRevisionPaymentEnv({ orderStatus: 'delivered' })
+    expEnv.state.payments.push({
+      id: 'pay-exp',
+      orderId: 'ord-1',
+      offerId: 'off-1',
+      revisionAddonId: 'addon-1',
+      invoiceNumber: 'DSNEXP01',
+      amount: 150_000,
+      dokuPaymentUrl: 'https://sandbox.doku.com/exp-rev',
+      dokuSessionId: 'sess-exp-rev',
+      paymentMethod: null,
+      status: 'pending',
+      expiresAt: new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000),
+      paidAt: null,
+      rawNotification: null,
+      createdAt: BASE_NOW,
+      updatedAt: BASE_NOW,
+    })
+    const expRes = await processDokuWebhookLogic(
+      {},
+      '{"expired":true}',
+      {
+        isDbConfigured: () => true,
+        runInTransaction: expEnv.runInTransaction,
+        now: () => BASE_NOW,
+        verifyWebhook: (_h, rawBody) => ({
+          invoiceNumber: 'DSNEXP01',
+          hintOrderId: 'ord-1',
+          amount: 150_000,
+          status: 'expired',
+          transactionStatus: 'EXPIRED',
+          rawBody,
+        }),
+      },
+    )
+    expect(expRes.body.status).toBe('expired')
+    expect(expEnv.state.addon.status).toBe('expired')
+    expect(expEnv.state.payments[0]?.status).toBe('expired')
+    expect(expEnv.state.order.status).toBe('delivered')
+  })
+
+  test('reconcileRevisionAddonPaymentLogic calls checkDokuOrderStatus and unlocks +1 revision quota immediately', async () => {
+    const {
+      createOrReuseRevisionAddonPaymentLogic,
+      reconcileRevisionAddonPaymentLogic,
+    } = await import('@/server/services/payments')
+
+    const { state, runInTransaction } = makeStatefulRevisionPaymentEnv()
+    await createOrReuseRevisionAddonPaymentLogic(
+      clientUser,
+      { orderId: 'ord-1', addonId: 'addon-1' },
+      {
+        isDbConfigured: () => true,
+        getAppBaseUrl: () => 'https://ruangdesain.example.com',
+        runInTransaction,
+        generateInvoiceNumber: () => 'DSNRECONREV01',
+        createCheckoutInvoice: async (params) => ({
+          invoiceNumber: params.invoiceNumber,
+          paymentUrl: 'https://sandbox.doku.com/checkout-link-v2/recon-1',
+          sessionId: 'sess-recon-1',
+          expiresAt: new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000),
+        }),
+        now: () => BASE_NOW,
+      },
+    )
+
+    const reconResult = await reconcileRevisionAddonPaymentLogic(
+      clientUser,
+      { orderId: 'ord-1', addonId: 'addon-1' },
+      {
+        isDbConfigured: () => true,
+        runInTransaction,
+        now: () => BASE_NOW,
+        checkStatus: async (inv) => {
+          expect(inv).toBe('DSNRECONREV01')
+          return {
+            invoiceNumber: inv,
+            amount: 150_000,
+            status: 'paid',
+            transactionStatus: 'SUCCESS',
+            paymentMethod: 'VIRTUAL_ACCOUNT_BCA',
+            rawBody: '{"transaction":{"status":"SUCCESS"}}',
+          }
+        },
+      },
+    )
+
+    expect(reconResult).toEqual({
+      addonId: 'addon-1',
+      status: 'paid',
+      paymentStatus: 'paid',
+      settled: true,
+    })
+    expect(state.order.extraRevisionsGranted).toBe(1)
+    expect(state.ledgerEntries).toHaveLength(1)
+    expect(state.ledgerEntries[0]?.referenceId).toBe('addon-1')
+  })
+})

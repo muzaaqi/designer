@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { db } from '@/server/db/index.ts'
 import {
   briefs,
@@ -7,6 +7,7 @@ import {
   offers,
   orders,
   payments,
+  revisionAddons,
   user,
 } from '@/server/db/schema/index.ts'
 import { getServerEnv } from '@/server/env.ts'
@@ -20,7 +21,12 @@ import {
 } from '@/server/services/doku.ts'
 import { isDatabaseConfigured } from '@/server/services/landing.ts'
 import { roomCategorySchema } from '@/lib/schema/domain.ts'
-import type { OrderStatus, PaymentStatus, RoomCategory } from '@/lib/schema/domain.ts'
+import type {
+  OrderStatus,
+  PaymentStatus,
+  RevisionAddonStatus,
+  RoomCategory,
+} from '@/lib/schema/domain.ts'
 import type { SessionUser } from '@/lib/schema/auth.ts'
 import {
   getPaymentExpiryAt,
@@ -33,12 +39,16 @@ import {
   computeDokuDueMinutes,
   createOrderPaymentInputSchema,
   createOrderPaymentResultSchema,
+  createRevisionAddonPaymentInputSchema,
+  createRevisionAddonPaymentResultSchema,
   orderPaymentSummarySchema,
   reconcileOrderPaymentInputSchema,
+  reconcileRevisionAddonPaymentInputSchema,
   resolvePaymentDeadline,
 } from '@/lib/schema/payments.ts'
 import type {
   CreateOrderPaymentResult,
+  CreateRevisionAddonPaymentResult,
   OrderPaymentSummary,
 } from '@/lib/schema/payments.ts'
 
@@ -70,6 +80,7 @@ export interface StoredPaymentRecord {
   id: string
   orderId: string
   offerId: string
+  revisionAddonId?: string | null
   invoiceNumber: string
   amount: number
   dokuPaymentUrl: string | null
@@ -79,6 +90,19 @@ export interface StoredPaymentRecord {
   expiresAt: Date | null
   paidAt: Date | null
   rawNotification: string | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface StoredRevisionAddonForPayment {
+  id: string
+  orderId: string
+  designerId: string
+  price: number
+  notes: string | null
+  status: RevisionAddonStatus
+  expiresAt: Date
+  paidAt: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -115,6 +139,7 @@ export interface PaymentTx {
   insertPendingPayment: (data: {
     orderId: string
     offerId: string
+    revisionAddonId?: string | null
     invoiceNumber: string
     amount: number
     dokuPaymentUrl: string
@@ -142,10 +167,23 @@ export interface PaymentTx {
   insertPaymentReceivedLedger: (data: {
     orderId: string
     designerId: string
+    referenceId?: string | null
     amount: number
     notes: string
     createdAt: Date
   }) => Promise<void>
+  findLockedRevisionAddonById?: (
+    addonId: string,
+  ) => Promise<StoredRevisionAddonForPayment | null>
+  findPendingPaymentByRevisionAddon?: (
+    addonId: string,
+  ) => Promise<StoredPaymentRecord | null>
+  markRevisionAddonPaid?: (addonId: string, now: Date) => Promise<void>
+  markRevisionAddonExpired?: (addonId: string, now: Date) => Promise<void>
+  incrementOrderExtraRevisionsGranted?: (
+    orderId: string,
+    now: Date,
+  ) => Promise<void>
 }
 
 export interface PaymentServiceDeps {
@@ -298,6 +336,79 @@ export async function applyVerifiedPaymentSettlementInTx(params: {
       `Nominal notifikasi (${Math.round(eventAmount)}) tidak sesuai dengan tagihan (${payment.amount}).`,
       400,
     )
+  }
+
+  const revisionAddonId = payment.revisionAddonId ?? null
+  if (revisionAddonId) {
+    if (eventStatus === 'paid') {
+      if (order.status !== 'delivered' || payment.status !== 'pending') {
+        await tx.updatePaymentNotificationOnly(payment.id, {
+          rawNotification: rawBody,
+          updatedAt: now,
+        })
+        return 'rejected_terminal_order'
+      }
+
+      if (
+        !tx.findLockedRevisionAddonById ||
+        !tx.markRevisionAddonPaid ||
+        !tx.incrementOrderExtraRevisionsGranted
+      ) {
+        throw new PaymentError(
+          'SERVICE_UNAVAILABLE',
+          'Transaksi pembayaran revisi tambahan tidak tersedia.',
+          503,
+        )
+      }
+
+      const addon = await tx.findLockedRevisionAddonById(revisionAddonId)
+      if (
+        !addon ||
+        addon.orderId !== order.id ||
+        addon.status !== 'pending' ||
+        addon.expiresAt.getTime() < now.getTime()
+      ) {
+        await tx.updatePaymentNotificationOnly(payment.id, {
+          rawNotification: rawBody,
+          updatedAt: now,
+        })
+        return 'rejected_terminal_order'
+      }
+
+      await tx.markPaymentPaid(payment.id, {
+        paidAt: now,
+        paymentMethod: paymentMethod ?? payment.paymentMethod ?? null,
+        rawNotification: rawBody,
+        updatedAt: now,
+      })
+      await tx.markRevisionAddonPaid(addon.id, now)
+      await tx.incrementOrderExtraRevisionsGranted(order.id, now)
+      await tx.insertPaymentReceivedLedger({
+        orderId: order.id,
+        designerId: order.designerId,
+        referenceId: addon.id,
+        amount: payment.amount,
+        notes: `Pembayaran revisi tambahan terverifikasi (${payment.invoiceNumber})`,
+        createdAt: now,
+      })
+      return 'settled'
+    }
+
+    if (eventStatus === 'expired') {
+      if (payment.status !== 'pending') {
+        return 'already_processed'
+      }
+      await tx.markPaymentExpired(payment.id, {
+        rawNotification: rawBody,
+        updatedAt: now,
+      })
+      if (tx.markRevisionAddonExpired) {
+        await tx.markRevisionAddonExpired(revisionAddonId, now)
+      }
+      return 'expired'
+    }
+
+    return 'ignored'
   }
 
   if (eventStatus === 'paid') {
@@ -477,7 +588,11 @@ async function runDrizzlePaymentTransaction<T>(
           .select()
           .from(payments)
           .where(
-            and(eq(payments.orderId, orderId), eq(payments.status, 'pending')),
+            and(
+              eq(payments.orderId, orderId),
+              isNull(payments.revisionAddonId),
+              eq(payments.status, 'pending'),
+            ),
           )
           .orderBy(desc(payments.createdAt))
           .limit(1)
@@ -511,7 +626,11 @@ async function runDrizzlePaymentTransaction<T>(
           .update(payments)
           .set({ status: 'expired', updatedAt: now })
           .where(
-            and(eq(payments.orderId, orderId), eq(payments.status, 'pending')),
+            and(
+              eq(payments.orderId, orderId),
+              isNull(payments.revisionAddonId),
+              eq(payments.status, 'pending'),
+            ),
           )
       },
       insertPendingPayment: async (data) => {
@@ -520,6 +639,7 @@ async function runDrizzlePaymentTransaction<T>(
           .values({
             orderId: data.orderId,
             offerId: data.offerId,
+            revisionAddonId: data.revisionAddonId ?? null,
             invoiceNumber: data.invoiceNumber,
             amount: data.amount,
             dokuPaymentUrl: data.dokuPaymentUrl,
@@ -574,19 +694,81 @@ async function runDrizzlePaymentTransaction<T>(
           )
       },
       insertPaymentReceivedLedger: async (data) => {
-        await drizzleTx
-          .insert(ledgerEntries)
-          .values({
-            orderId: data.orderId,
-            designerId: data.designerId,
-            entryType: 'payment_received',
-            amount: data.amount,
-            notes: data.notes,
-            createdAt: data.createdAt,
+        const referenceId = data.referenceId ?? null
+        const baseInsert = drizzleTx.insert(ledgerEntries).values({
+          orderId: data.orderId,
+          designerId: data.designerId,
+          entryType: 'payment_received',
+          referenceId,
+          amount: data.amount,
+          notes: data.notes,
+          createdAt: data.createdAt,
+        })
+        if (referenceId) {
+          await baseInsert.onConflictDoNothing({
+            target: [ledgerEntries.referenceId, ledgerEntries.entryType],
+            where: isNotNull(ledgerEntries.referenceId),
           })
-          .onConflictDoNothing({
+        } else {
+          await baseInsert.onConflictDoNothing({
             target: [ledgerEntries.orderId, ledgerEntries.entryType],
+            where: isNull(ledgerEntries.referenceId),
           })
+        }
+      },
+      findLockedRevisionAddonById: async (addonId) => {
+        const rows = await drizzleTx
+          .select()
+          .from(revisionAddons)
+          .where(eq(revisionAddons.id, addonId))
+          .for('update')
+          .limit(1)
+        return rows.at(0) ?? null
+      },
+      findPendingPaymentByRevisionAddon: async (addonId) => {
+        const rows = await drizzleTx
+          .select()
+          .from(payments)
+          .where(
+            and(
+              eq(payments.revisionAddonId, addonId),
+              eq(payments.status, 'pending'),
+            ),
+          )
+          .orderBy(desc(payments.createdAt))
+          .limit(1)
+        return rows.at(0) ?? null
+      },
+      markRevisionAddonPaid: async (addonId, now) => {
+        await drizzleTx
+          .update(revisionAddons)
+          .set({ status: 'paid', paidAt: now, updatedAt: now })
+          .where(
+            and(
+              eq(revisionAddons.id, addonId),
+              eq(revisionAddons.status, 'pending'),
+            ),
+          )
+      },
+      markRevisionAddonExpired: async (addonId, now) => {
+        await drizzleTx
+          .update(revisionAddons)
+          .set({ status: 'expired', updatedAt: now })
+          .where(
+            and(
+              eq(revisionAddons.id, addonId),
+              eq(revisionAddons.status, 'pending'),
+            ),
+          )
+      },
+      incrementOrderExtraRevisionsGranted: async (orderId, now) => {
+        await drizzleTx
+          .update(orders)
+          .set({
+            extraRevisionsGranted: sql`${orders.extraRevisionsGranted} + 1`,
+            updatedAt: now,
+          })
+          .where(eq(orders.id, orderId))
       },
     }
 
@@ -647,7 +829,12 @@ async function loadOrderPaymentSnapshotFromDb(
       db
         .select()
         .from(payments)
-        .where(eq(payments.orderId, record.orderId))
+        .where(
+          and(
+            eq(payments.orderId, record.orderId),
+            isNull(payments.revisionAddonId),
+          ),
+        )
         .orderBy(desc(payments.createdAt))
         .limit(1),
     ])
@@ -1316,6 +1503,526 @@ export async function createOrReuseOrderPayment(
     allowedRoles: ['client', 'designer'],
   })
   return createOrReuseOrderPaymentLogic(userRecord, input.orderId)
+}
+
+function isReusableRevisionAddonPendingPayment(
+  payment: StoredPaymentRecord | null | undefined,
+  addonId: string,
+  amount: number,
+  now: Date,
+): payment is StoredPaymentRecord & { dokuPaymentUrl: string } {
+  return Boolean(
+    payment &&
+      payment.dokuPaymentUrl &&
+      payment.revisionAddonId === addonId &&
+      payment.amount === amount &&
+      (!payment.expiresAt || payment.expiresAt.getTime() > now.getTime()),
+  )
+}
+
+function toRevisionAddonPaymentResult(params: {
+  orderId: string
+  addonId: string
+  invoiceNumber: string
+  paymentUrl: string
+  amount: number
+  expiresAt: Date
+  reused: boolean
+}): CreateRevisionAddonPaymentResult {
+  return createRevisionAddonPaymentResultSchema.parse({
+    orderId: params.orderId,
+    addonId: params.addonId,
+    invoiceNumber: params.invoiceNumber,
+    paymentUrl: params.paymentUrl,
+    amount: params.amount,
+    expiresAt: params.expiresAt.toISOString(),
+    reused: params.reused,
+  })
+}
+
+/**
+ * Reuses an active pending DOKU invoice for a paid extra revision addon or generates a new one
+ * outside DB locks, returning the checkout redirect URL (`.../orders/${orderId}?revisionPayment=1`).
+ */
+export async function createOrReuseRevisionAddonPaymentLogic(
+  callerUser: SessionUser | null,
+  rawInput: { orderId: string; addonId: string },
+  deps?: PaymentServiceDeps,
+): Promise<CreateRevisionAddonPaymentResult> {
+  const client = assertClientCaller(callerUser)
+  const parsed = createRevisionAddonPaymentInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new PaymentError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'Parameter revisi tambahan tidak valid.',
+      400,
+    )
+  }
+
+  const checkDb = deps?.isDbConfigured ?? defaultIsDbConfigured
+  if (!checkDb()) {
+    throw new PaymentError(
+      'SERVICE_UNAVAILABLE',
+      'Database belum dikonfigurasi di server.',
+      503,
+    )
+  }
+
+  const runInTx = deps?.runInTransaction ?? runDrizzlePaymentTransaction
+  const now = (deps?.now ?? (() => new Date()))()
+
+  const preflight = await runInTx(async (tx) => {
+    const order = await tx.findLockedOrderById(parsed.data.orderId)
+    if (!order) {
+      return { kind: 'not_found_order' as const }
+    }
+    if (order.clientId !== client.id) {
+      return { kind: 'forbidden' as const }
+    }
+    if (order.status !== 'delivered' || !order.activeOfferId) {
+      return { kind: 'conflict_status' as const }
+    }
+    if (!tx.findLockedRevisionAddonById || !tx.findPendingPaymentByRevisionAddon) {
+      throw new PaymentError(
+        'SERVICE_UNAVAILABLE',
+        'Layanan pembayaran revisi tambahan tidak tersedia.',
+        503,
+      )
+    }
+
+    const addon = await tx.findLockedRevisionAddonById(parsed.data.addonId)
+    if (!addon || addon.orderId !== order.id) {
+      return { kind: 'not_found_addon' as const }
+    }
+
+    const existingPending = await tx.findPendingPaymentByRevisionAddon(addon.id)
+
+    if (addon.status !== 'pending') {
+      return { kind: 'conflict_addon_status' as const }
+    }
+
+    const dueMinutes = computeDokuDueMinutes(addon.expiresAt, now)
+    if (addon.expiresAt.getTime() < now.getTime() || dueMinutes <= 0) {
+      if (tx.markRevisionAddonExpired) {
+        await tx.markRevisionAddonExpired(addon.id, now)
+      }
+      if (existingPending) {
+        await tx.markPaymentExpired(existingPending.id, {
+          rawNotification: existingPending.rawNotification ?? '',
+          updatedAt: now,
+        })
+      }
+      return { kind: 'expired_addon' as const }
+    }
+
+    if (
+      isReusableRevisionAddonPendingPayment(
+        existingPending,
+        addon.id,
+        addon.price,
+        now,
+      )
+    ) {
+      return {
+        kind: 'reuse' as const,
+        result: toRevisionAddonPaymentResult({
+          orderId: order.id,
+          addonId: addon.id,
+          invoiceNumber: existingPending.invoiceNumber,
+          paymentUrl: existingPending.dokuPaymentUrl,
+          amount: existingPending.amount,
+          expiresAt: existingPending.expiresAt ?? addon.expiresAt,
+          reused: true,
+        }),
+      }
+    }
+
+    if (existingPending) {
+      await tx.markPaymentExpired(existingPending.id, {
+        rawNotification: existingPending.rawNotification ?? '',
+        updatedAt: now,
+      })
+    }
+
+    return {
+      kind: 'create' as const,
+      order,
+      offerId: order.activeOfferId,
+      addon,
+      dueMinutes,
+    }
+  })
+
+  if (preflight.kind === 'not_found_order') {
+    throw new PaymentError('NOT_FOUND', 'Pesanan tidak ditemukan.', 404)
+  }
+  if (preflight.kind === 'forbidden') {
+    throw new PaymentError(
+      'FORBIDDEN',
+      'Hanya Client pemilik pesanan yang dapat membayar revisi tambahan.',
+      403,
+    )
+  }
+  if (preflight.kind === 'conflict_status') {
+    throw new PaymentError(
+      'CONFLICT',
+      'Pembayaran revisi tambahan hanya dapat diproses saat hasil desain berstatus Terkirim.',
+      409,
+    )
+  }
+  if (preflight.kind === 'not_found_addon') {
+    throw new PaymentError(
+      'NOT_FOUND',
+      'Penawaran revisi tambahan tidak ditemukan.',
+      404,
+    )
+  }
+  if (preflight.kind === 'conflict_addon_status') {
+    throw new PaymentError(
+      'CONFLICT',
+      'Penawaran revisi tambahan ini sudah diproses atau tidak aktif.',
+      409,
+    )
+  }
+  if (preflight.kind === 'expired_addon') {
+    throw new PaymentError(
+      'CONFLICT',
+      'Batas waktu penawaran revisi tambahan 24 jam telah berakhir.',
+      409,
+    )
+  }
+  if (preflight.kind === 'reuse') {
+    return preflight.result
+  }
+
+  const baseAppUrl = (
+    deps?.getAppBaseUrl?.() ?? getServerEnv().BETTER_AUTH_URL
+  ).replace(/\/+$/, '')
+  const callbackUrl = `${baseAppUrl}/orders/${preflight.order.id}?revisionPayment=1`
+  const invoiceNumber = (deps?.generateInvoiceNumber ?? generateDokuInvoiceNumber)(
+    now,
+  )
+  const createInvoice = deps?.createCheckoutInvoice ?? createDokuCheckoutInvoice
+
+  let dokuInvoice: Awaited<ReturnType<typeof createDokuCheckoutInvoice>>
+  try {
+    dokuInvoice = await createInvoice({
+      orderId: preflight.order.id,
+      amount: preflight.addon.price,
+      invoiceNumber,
+      clientName: preflight.order.clientName,
+      clientEmail: preflight.order.clientEmail,
+      description: 'Revisi Tambahan Desain (+1 kuota)',
+      callbackUrl,
+      callbackUrlResult: callbackUrl,
+      paymentDueMinutes: preflight.dueMinutes,
+    })
+  } catch (error) {
+    if (error instanceof DokuError && error.code === 'CONFIG_ERROR') {
+      throw new PaymentError('SERVICE_UNAVAILABLE', error.message, 503)
+    }
+    throw new PaymentError(
+      'SERVICE_UNAVAILABLE',
+      error instanceof Error
+        ? error.message
+        : 'Gagal terhubung ke layanan pembayaran DOKU.',
+      502,
+    )
+  }
+
+  const effectiveExpiresAt =
+    dokuInvoice.expiresAt.getTime() < preflight.addon.expiresAt.getTime()
+      ? dokuInvoice.expiresAt
+      : preflight.addon.expiresAt
+
+  return runInTx(async (tx) => {
+    const lockedOrder = await tx.findLockedOrderById(preflight.order.id)
+    if (!lockedOrder || lockedOrder.status !== 'delivered') {
+      throw new PaymentError(
+        'CONFLICT',
+        'Status pesanan telah berubah sebelum tagihan revisi disimpan.',
+        409,
+      )
+    }
+
+    const addon = tx.findLockedRevisionAddonById
+      ? await tx.findLockedRevisionAddonById(preflight.addon.id)
+      : null
+    if (!addon || addon.status !== 'pending') {
+      throw new PaymentError(
+        'CONFLICT',
+        'Status revisi tambahan telah berubah sebelum tagihan disimpan.',
+        409,
+      )
+    }
+
+    const raceWinner = tx.findPendingPaymentByRevisionAddon
+      ? await tx.findPendingPaymentByRevisionAddon(addon.id)
+      : null
+    if (
+      isReusableRevisionAddonPendingPayment(
+        raceWinner,
+        addon.id,
+        addon.price,
+        now,
+      )
+    ) {
+      return toRevisionAddonPaymentResult({
+        orderId: lockedOrder.id,
+        addonId: addon.id,
+        invoiceNumber: raceWinner.invoiceNumber,
+        paymentUrl: raceWinner.dokuPaymentUrl,
+        amount: raceWinner.amount,
+        expiresAt: raceWinner.expiresAt ?? preflight.addon.expiresAt,
+        reused: true,
+      })
+    }
+
+    if (raceWinner) {
+      await tx.markPaymentExpired(raceWinner.id, {
+        rawNotification: raceWinner.rawNotification ?? '',
+        updatedAt: now,
+      })
+    }
+
+    const resolveConflictFallback = async () => {
+      const concurrent = tx.findPendingPaymentByRevisionAddon
+        ? await tx.findPendingPaymentByRevisionAddon(addon.id)
+        : null
+      if (
+        isReusableRevisionAddonPendingPayment(
+          concurrent,
+          addon.id,
+          addon.price,
+          now,
+        )
+      ) {
+        return toRevisionAddonPaymentResult({
+          orderId: lockedOrder.id,
+          addonId: addon.id,
+          invoiceNumber: concurrent.invoiceNumber,
+          paymentUrl: concurrent.dokuPaymentUrl,
+          amount: concurrent.amount,
+          expiresAt: concurrent.expiresAt ?? effectiveExpiresAt,
+          reused: true,
+        })
+      }
+      return null
+    }
+
+    try {
+      const inserted = await tx.insertPendingPayment({
+        orderId: lockedOrder.id,
+        offerId: preflight.offerId,
+        revisionAddonId: addon.id,
+        invoiceNumber: dokuInvoice.invoiceNumber,
+        amount: addon.price,
+        dokuPaymentUrl: dokuInvoice.paymentUrl,
+        dokuSessionId: dokuInvoice.sessionId ?? null,
+        expiresAt: effectiveExpiresAt,
+      })
+
+      if (!inserted) {
+        const fallback = await resolveConflictFallback()
+        if (fallback) {
+          return fallback
+        }
+        throw new PaymentError(
+          'CONFLICT',
+          'Tagihan pembayaran aktif sudah ada untuk pesanan ini.',
+          409,
+        )
+      }
+
+      return toRevisionAddonPaymentResult({
+        orderId: lockedOrder.id,
+        addonId: addon.id,
+        invoiceNumber: inserted.invoiceNumber,
+        paymentUrl: dokuInvoice.paymentUrl,
+        amount: inserted.amount,
+        expiresAt: effectiveExpiresAt,
+        reused: false,
+      })
+    } catch (insertError) {
+      if (isPgUniqueViolation(insertError)) {
+        const fallback = await resolveConflictFallback()
+        if (fallback) {
+          return fallback
+        }
+      }
+      throw insertError
+    }
+  })
+}
+
+/**
+ * Checks DOKU Check Status API for a pending extra revision invoice and atomically settles
+ * the addon (+1 revision quota + append-only ledger entry) without waiting for webhooks.
+ */
+export async function reconcileRevisionAddonPaymentLogic(
+  callerUser: SessionUser | null,
+  rawInput: { orderId: string; addonId: string },
+  deps?: PaymentServiceDeps,
+): Promise<{
+  addonId: string
+  status: RevisionAddonStatus
+  paymentStatus: PaymentStatus | null
+  settled: boolean
+}> {
+  const client = assertClientCaller(callerUser)
+  const parsed = reconcileRevisionAddonPaymentInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new PaymentError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'Parameter rekonsiliasi tidak valid.',
+      400,
+    )
+  }
+
+  const checkDb = deps?.isDbConfigured ?? defaultIsDbConfigured
+  if (!checkDb()) {
+    throw new PaymentError(
+      'SERVICE_UNAVAILABLE',
+      'Database belum dikonfigurasi di server.',
+      503,
+    )
+  }
+
+  const runInTx = deps?.runInTransaction ?? runDrizzlePaymentTransaction
+  const now = (deps?.now ?? (() => new Date()))()
+
+  const lookup = await runInTx(async (tx) => {
+    const order = await tx.findLockedOrderById(parsed.data.orderId)
+    if (!order) {
+      return { kind: 'not_found_order' as const }
+    }
+    if (order.clientId !== client.id) {
+      return { kind: 'forbidden' as const }
+    }
+    if (!tx.findLockedRevisionAddonById || !tx.findPendingPaymentByRevisionAddon) {
+      throw new PaymentError(
+        'SERVICE_UNAVAILABLE',
+        'Layanan rekonsiliasi revisi tambahan tidak tersedia.',
+        503,
+      )
+    }
+
+    const addon = await tx.findLockedRevisionAddonById(parsed.data.addonId)
+    if (!addon || addon.orderId !== order.id) {
+      return { kind: 'not_found_addon' as const }
+    }
+
+    const pendingPayment = await tx.findPendingPaymentByRevisionAddon(addon.id)
+    return { kind: 'ready' as const, addon, pendingPayment }
+  })
+
+  if (lookup.kind === 'not_found_order') {
+    throw new PaymentError('NOT_FOUND', 'Pesanan tidak ditemukan.', 404)
+  }
+  if (lookup.kind === 'forbidden') {
+    throw new PaymentError(
+      'FORBIDDEN',
+      'Kamu tidak memiliki akses ke pesanan ini.',
+      403,
+    )
+  }
+  if (lookup.kind === 'not_found_addon') {
+    throw new PaymentError(
+      'NOT_FOUND',
+      'Penawaran revisi tambahan tidak ditemukan.',
+      404,
+    )
+  }
+
+  if (lookup.addon.status === 'paid') {
+    return {
+      addonId: lookup.addon.id,
+      status: 'paid',
+      paymentStatus: 'paid',
+      settled: true,
+    }
+  }
+
+  if (lookup.addon.status !== 'pending' || !lookup.pendingPayment) {
+    return {
+      addonId: lookup.addon.id,
+      status: lookup.addon.status,
+      paymentStatus: lookup.pendingPayment?.status ?? null,
+      settled: false,
+    }
+  }
+
+  const checkStatus = deps?.checkStatus ?? checkDokuOrderStatus
+  let settled = false
+  let latestAddonStatus: RevisionAddonStatus = lookup.addon.status
+  let latestPaymentStatus: PaymentStatus | null = lookup.pendingPayment.status
+
+  try {
+    const statusResult = await checkStatus(lookup.pendingPayment.invoiceNumber)
+    if (
+      statusResult &&
+      (statusResult.status === 'paid' || statusResult.status === 'expired')
+    ) {
+      const targetInvoice = lookup.pendingPayment.invoiceNumber
+      const outcome = await runInTx(async (tx) => {
+        const orderId = await tx.findOrderIdByInvoiceNumber(targetInvoice)
+        if (!orderId) return 'ignored' as const
+        const lockedOrder = await tx.findLockedOrderById(orderId)
+        if (!lockedOrder) return 'ignored' as const
+        const lockedPayment = await tx.findLockedPaymentByInvoice(targetInvoice)
+        if (!lockedPayment) return 'ignored' as const
+
+        return applyVerifiedPaymentSettlementInTx({
+          tx,
+          payment: lockedPayment,
+          order: lockedOrder,
+          eventStatus: statusResult.status,
+          eventAmount: statusResult.amount,
+          paymentMethod: statusResult.paymentMethod,
+          rawBody: statusResult.rawBody,
+          now,
+        })
+      })
+
+      if (outcome === 'settled' || outcome === 'already_processed') {
+        settled = true
+        latestAddonStatus = 'paid'
+        latestPaymentStatus = 'paid'
+      } else if (outcome === 'expired') {
+        latestAddonStatus = 'expired'
+        latestPaymentStatus = 'expired'
+      }
+    }
+  } catch {
+    // Non-fatal during polling
+  }
+
+  return {
+    addonId: lookup.addon.id,
+    status: latestAddonStatus,
+    paymentStatus: latestPaymentStatus,
+    settled,
+  }
+}
+
+export async function createOrReuseRevisionAddonPayment(
+  headers: Headers,
+  input: { orderId: string; addonId: string },
+): Promise<CreateRevisionAddonPaymentResult> {
+  const userRecord = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return createOrReuseRevisionAddonPaymentLogic(userRecord, input)
+}
+
+export async function reconcileRevisionAddonPayment(
+  headers: Headers,
+  input: { orderId: string; addonId: string },
+) {
+  const userRecord = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return reconcileRevisionAddonPaymentLogic(userRecord, input)
 }
 
 export async function processDokuWebhookRequest(
