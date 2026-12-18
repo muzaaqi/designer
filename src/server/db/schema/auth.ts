@@ -1,4 +1,5 @@
 import { pgTable, text, timestamp, boolean } from 'drizzle-orm/pg-core'
+import type { UserRole } from '../../../lib/schema/domain.ts'
 
 export const user = pgTable('user', {
   id: text('id').primaryKey(),
@@ -6,7 +7,7 @@ export const user = pgTable('user', {
   email: text('email').notNull().unique(),
   emailVerified: boolean('email_verified').default(false).notNull(),
   image: text('image'),
-  role: text('role').$type<'client' | 'designer'>(),
+  role: text('role').$type<UserRole>(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })

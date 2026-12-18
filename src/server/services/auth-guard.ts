@@ -11,7 +11,12 @@ import {
   sessionUserSchema,
 } from '@/lib/schema/auth.ts'
 import { userRoleSchema } from '@/lib/schema/domain.ts'
-import type { OnboardingResult, SessionUser, UserRole } from '@/lib/schema/auth.ts'
+import type {
+  OnboardingResult,
+  OnboardingRole,
+  SessionUser,
+  UserRole,
+} from '@/lib/schema/auth.ts'
 
 export type AuthErrorCode =
   | 'UNAUTHORIZED'
@@ -52,7 +57,7 @@ export interface OnboardingDependencies {
   findUserById: (userId: string) => Promise<StoredUserRecord | null>
   claimRoleOnce: (
     userId: string,
-    role: UserRole,
+    role: OnboardingRole,
     now: Date,
   ) => Promise<StoredUserRecord | null>
   ensureDesignerProfile: (userId: string, now: Date) => Promise<void>
@@ -214,9 +219,9 @@ export async function requireAuthenticatedUser(
   return requireAuthenticatedUserLogic(sessionUser, options)
 }
 
-/** Assigns one permanent role per account and initializes a designer profile when needed. */
+/** Assigns one permanent public role per account and initializes a designer profile when needed. */
 export async function completeOnboardingLogic(
-  params: { userId: string; role: UserRole; redirectTo?: string | null },
+  params: { userId: string; role: OnboardingRole; redirectTo?: string | null },
   deps: OnboardingDependencies,
 ): Promise<OnboardingResult> {
   const parsed = onboardingRequestSchema.safeParse({
@@ -279,7 +284,7 @@ export async function completeOnboardingLogic(
 /** Atomically persists onboarding role inside a Postgres transaction and returns redirect target. */
 export async function completeOnboarding(
   headers: Headers,
-  input: { role: UserRole; redirectTo?: string | null },
+  input: { role: OnboardingRole; redirectTo?: string | null },
 ): Promise<OnboardingResult> {
   const authUser = await requireAuthenticatedUser(headers, {
     requireOnboarded: false,

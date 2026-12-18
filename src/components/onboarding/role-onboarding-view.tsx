@@ -11,8 +11,8 @@ import {
 import { authClient } from '#/lib/auth-client'
 import type {
   OnboardingResult,
+  OnboardingRole,
   SessionUser,
-  UserRole,
 } from '@/lib/schema/auth'
 import { completeOnboardingFn } from '@/server/functions/auth'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 interface RoleOptionConfig {
-  role: UserRole
+  role: OnboardingRole
   title: string
   subtitle: string
   description: string
@@ -56,15 +56,15 @@ const ROLE_OPTIONS: readonly RoleOptionConfig[] = [
 
 export interface RoleOnboardingViewProps {
   user: SessionUser
-  initialIntent: UserRole | null
+  initialIntent: OnboardingRole | null
   redirectTo?: string | null
   onSubmitRole?: (
-    role: UserRole,
+    role: OnboardingRole,
     redirectTo?: string | null,
   ) => Promise<OnboardingResult>
 }
 
-function renderRoleIcon(role: UserRole) {
+function renderRoleIcon(role: OnboardingRole) {
   return role === 'client' ? (
     <HomeIcon className="size-5" />
   ) : (
@@ -74,10 +74,10 @@ function renderRoleIcon(role: UserRole) {
 
 /** Submits the chosen role, refreshes client session nanostore best-effort, and navigates away. */
 export async function submitOnboardingChoice(params: {
-  role: UserRole
+  role: OnboardingRole
   redirectTo?: string | null
   submitRole: (
-    role: UserRole,
+    role: OnboardingRole,
     redirectTo?: string | null,
   ) => Promise<OnboardingResult>
   refreshSession?: () => Promise<unknown>
@@ -106,7 +106,7 @@ export function RoleOnboardingView({
 }: RoleOnboardingViewProps) {
   const router = useRouter()
   const { refetch: refetchSession } = authClient.useSession()
-  const [selectedRole, setSelectedRole] = useState<UserRole | null>(
+  const [selectedRole, setSelectedRole] = useState<OnboardingRole | null>(
     initialIntent,
   )
   const [isSubmitting, setIsSubmitting] = useState(false)

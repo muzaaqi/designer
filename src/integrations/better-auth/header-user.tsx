@@ -4,6 +4,7 @@ import {
   HomeIcon,
   LogOutIcon,
   SearchIcon,
+  ShieldIcon,
   UserCheckIcon,
   UserIcon,
 } from 'lucide-react'
@@ -159,7 +160,19 @@ export default function BetterAuthHeader({
               Cari
             </DropdownMenuItem>
           )}
-          {activeUser.role ? (
+          {activeUser.role === 'admin' ? (
+            <DropdownMenuItem
+              render={
+                <a
+                  href="/admin"
+                  onClick={(event) => handleLinkClick(event, '/admin')}
+                />
+              }
+            >
+              <ShieldIcon />
+              Admin
+            </DropdownMenuItem>
+          ) : activeUser.role ? (
             <>
               <DropdownMenuItem
                 render={

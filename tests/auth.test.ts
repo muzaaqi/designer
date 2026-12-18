@@ -20,6 +20,7 @@ import {
 } from '@/components/onboarding/role-onboarding-view'
 import { resolveHeaderUser } from '@/integrations/better-auth/header-user'
 import {
+  APP_NAV_ITEMS_ADMIN,
   APP_NAV_ITEMS_CLIENT,
   APP_NAV_ITEMS_DESIGNER,
   getAppNavItems,
@@ -31,6 +32,8 @@ import {
   sessionUserSchema,
   shouldShowBottomNavigation,
 } from '@/lib/schema/auth'
+import { ONBOARDING_ROLES, USER_ROLES } from '@/lib/schema/domain'
+import { promoteUserToAdminByEmailLogic } from '@/server/db/promote-admin'
 import {
   AuthError,
   completeOnboardingLogic,
@@ -670,5 +673,134 @@ describe('Final Review Fixes (Critical & Important)', () => {
     })
 
     expect(navigatedTo).toEqual(['/explore'])
+  })
+})
+
+describe('Admin Role Contracts, Guards, Navigation & Provisioning', () => {
+  it('adds admin to USER_ROLES while blocking admin from public onboarding and intent pre-selection', async () => {
+    expect(USER_ROLES).toEqual(['client', 'designer', 'admin'])
+    expect(ONBOARDING_ROLES).toEqual(['client', 'designer'])
+
+    expect(
+      sessionUserSchema.safeParse({
+        id: 'adm-1',
+        name: 'Admin Ruang Desain',
+        email: 'admin@ruangdesain.id',
+        image: null,
+        role: 'admin',
+      }).success,
+    ).toBe(true)
+
+    expect(onboardingRequestSchema.safeParse({ role: 'admin' }).success).toBe(
+      false,
+    )
+    expect(resolveOnboardingIntent('admin')).toBeNull()
+
+    await expect(
+      completeOnboardingLogic(
+        {
+          userId: 'usr-1',
+          role: 'admin' as unknown as 'client',
+        },
+        {
+          findUserById: async () => ({
+            id: 'usr-1',
+            name: 'User',
+            email: 'user@example.com',
+            image: null,
+            role: null,
+          }),
+          claimRoleOnce: async () => null,
+          ensureDesignerProfile: async () => {},
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_ROLE', statusCode: 400 })
+  })
+
+  it('routes admin redirects, 1-word admin nav, bottom nav visibility, and admin-only guards cleanly', () => {
+    expect(resolvePostAuthRedirect('admin')).toBe('/admin')
+    expect(resolvePostAuthRedirect('admin', '/admin')).toBe('/admin')
+    expect(resolvePostAuthRedirect('admin', '/orders')).toBe('/admin')
+    expect(resolvePostAuthRedirect('admin', '/')).toBe('/admin')
+
+    expect(APP_NAV_ITEMS_ADMIN.map((item) => item.label)).toEqual([
+      'Beranda',
+      'Admin',
+    ])
+    expect(getAppNavItems('admin').map((item) => item.href)).toEqual([
+      '/',
+      '/admin',
+    ])
+    expect(shouldShowBottomNavigation('/', 'admin')).toBe(true)
+    expect(shouldShowBottomNavigation('/admin', 'admin')).toBe(true)
+    expect(shouldShowBottomNavigation('/orders', 'admin')).toBe(false)
+    expect(shouldShowBottomNavigation('/profile', 'admin')).toBe(false)
+    expect(shouldShowBottomNavigation('/explore', 'admin')).toBe(false)
+    expect(resolveActiveNavHref('/admin', 'admin')).toBe('/admin')
+
+    const adminUser = {
+      id: 'adm-1',
+      name: 'Admin',
+      email: 'admin@ruangdesain.id',
+      image: null,
+      role: 'admin' as const,
+    }
+    const clientUser = {
+      id: 'cli-1',
+      name: 'Client',
+      email: 'client@example.com',
+      image: null,
+      role: 'client' as const,
+    }
+    expect(
+      requireAuthenticatedUserLogic(adminUser, { allowedRoles: ['admin'] }).role,
+    ).toBe('admin')
+    expect(() =>
+      requireAuthenticatedUserLogic(clientUser, { allowedRoles: ['admin'] }),
+    ).toThrow(AuthError)
+  })
+
+  it('promotes an existing user to admin by normalized email and rejects invalid or missing emails', async () => {
+    const users = [
+      {
+        id: 'usr-1',
+        name: 'Alya',
+        email: 'alya@ruangdesain.id',
+        role: 'client' as string | null,
+      },
+    ]
+
+    await expect(
+      promoteUserToAdminByEmailLogic('not-an-email', {
+        findUserByEmail: async () => null,
+        setUserAdminRole: async () => null,
+      }),
+    ).rejects.toThrow()
+
+    await expect(
+      promoteUserToAdminByEmailLogic('missing@ruangdesain.id', {
+        findUserByEmail: async () => null,
+        setUserAdminRole: async () => null,
+      }),
+    ).rejects.toThrow('tidak ditemukan')
+
+    const promoted = await promoteUserToAdminByEmailLogic(
+      '  ALYA@RuangDesain.ID ',
+      {
+        findUserByEmail: async (email) =>
+          users.find((u) => u.email.toLowerCase() === email) ?? null,
+        setUserAdminRole: async (userId) => {
+          const target = users.find((u) => u.id === userId)
+          if (!target) return null
+          target.role = 'admin'
+          return { ...target, role: 'admin' as const }
+        },
+      },
+    )
+    expect(promoted).toMatchObject({
+      id: 'usr-1',
+      email: 'alya@ruangdesain.id',
+      role: 'admin',
+    })
   })
 })

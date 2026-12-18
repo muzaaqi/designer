@@ -3,6 +3,7 @@ import {
   ClipboardListIcon,
   HomeIcon,
   SearchIcon,
+  ShieldIcon,
   UserIcon,
 } from 'lucide-react'
 import type { AppNavIconKey, SessionUser } from '@/lib/schema/auth'
@@ -34,6 +35,8 @@ export function renderAppNavIcon(iconKey: AppNavIconKey) {
       return <ClipboardListIcon />
     case 'user':
       return <UserIcon />
+    case 'shield':
+      return <ShieldIcon />
   }
 }
 

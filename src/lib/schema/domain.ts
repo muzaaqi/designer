@@ -1,9 +1,14 @@
 import { z } from 'zod'
 
-/** Supported user account roles enforced at onboarding. */
-export const USER_ROLES = ['client', 'designer'] as const
+/** Supported user account roles across the platform. */
+export const USER_ROLES = ['client', 'designer', 'admin'] as const
 export const userRoleSchema = z.enum(USER_ROLES)
 export type UserRole = z.infer<typeof userRoleSchema>
+
+/** Public roles selectable during `/onboarding` (never includes `admin`). */
+export const ONBOARDING_ROLES = ['client', 'designer'] as const
+export const onboardingRoleValueSchema = z.enum(ONBOARDING_ROLES)
+export type OnboardingRole = z.infer<typeof onboardingRoleValueSchema>
 
 /** Standardized interior room categories matching Brief Builder and Explore filters. */
 export const ROOM_CATEGORIES = [

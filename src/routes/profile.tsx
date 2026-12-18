@@ -7,7 +7,8 @@ import { ProfileErrorBoundary } from '@/components/profile/profile-error-boundar
 import { ProfileSkeleton } from '@/components/profile/profile-skeleton'
 
 export const Route = createFileRoute('/profile')({
-  beforeLoad: async ({ location }) => requireAuthBeforeLoad({ location }),
+  beforeLoad: async ({ location }) =>
+    requireAuthBeforeLoad({ location, allowedRoles: ['client', 'designer'] }),
   loader: async () => getMyProfileFn(),
   component: ProfilePage,
   pendingComponent: ProfileSkeleton,

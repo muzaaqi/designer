@@ -226,6 +226,8 @@ describe('Task 4: Environment Template & Idempotent Seed', () => {
 
   it('produces schema-valid deterministic seed records without fake ratings', () => {
     const data = getSampleSeedDataset()
+    expect(data.admin.role).toBe('admin')
+    expect(data.admin.email).toBe('admin@ruangdesain.id')
     expect(data.designers.length).toBeGreaterThanOrEqual(4)
     expect(data.portfolioItems.length).toBeGreaterThanOrEqual(6)
 

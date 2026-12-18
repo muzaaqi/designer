@@ -67,6 +67,7 @@ export interface SeedReviewRecord {
 }
 
 export interface SeedDataset {
+  admin: SeedUserRecord
   designers: SeedDesignerBundle[]
   portfolioItems: SeedPortfolioRecord[]
   client: SeedUserRecord
@@ -313,6 +314,16 @@ export function getSampleSeedDataset(): SeedDataset {
     },
   ]
 
+  const admin: SeedUserRecord = {
+    id: 'seed-user-admin-1',
+    name: 'Admin Ruang Desain',
+    email: 'admin@ruangdesain.id',
+    emailVerified: true,
+    image:
+      'https://images.unsplash.com/photo-1638091235935-7a08f5117a6d?auto=format&fit=crop&w=240&q=82',
+    role: 'admin',
+  }
+
   const client: SeedUserRecord = {
     id: 'seed-user-client-1',
     name: 'Dimas Pratama',
@@ -324,6 +335,7 @@ export function getSampleSeedDataset(): SeedDataset {
   }
 
   return {
+    admin,
     designers,
     portfolioItems: portfolioItemsList,
     client,
@@ -449,7 +461,7 @@ export async function seedDatabase(
   await targetDb.transaction(async (tx) => {
     await tx
       .insert(user)
-      .values([data.client, ...data.designers.map((d) => d.user)])
+      .values([data.admin, data.client, ...data.designers.map((d) => d.user)])
       .onConflictDoNothing()
 
     await tx

@@ -7,11 +7,11 @@ import {
   ledgerEntryTypeSchema,
   messageTypeSchema,
   offerStatusSchema,
+  onboardingRoleValueSchema,
   orderStatusSchema,
   paymentStatusSchema,
   revisionAddonStatusSchema,
   roomCategorySchema,
-  userRoleSchema,
 } from '@/lib/schema/domain'
 import type {
   LedgerEntryType,
@@ -368,7 +368,7 @@ export const orderHubItemSchema = z.object({
 export type OrderHubItem = z.infer<typeof orderHubItemSchema>
 
 export const ordersHubDataSchema = z.object({
-  role: userRoleSchema,
+  role: onboardingRoleValueSchema,
   items: z.array(orderHubItemSchema),
   ledger: designerLedgerSummarySchema.nullable(),
 })
@@ -443,7 +443,7 @@ export const orderRevisionAddonItemSchema = z.object({
 export type OrderRevisionAddonItem = z.infer<typeof orderRevisionAddonItemSchema>
 
 export const orderDetailDataSchema = z.object({
-  role: userRoleSchema,
+  role: onboardingRoleValueSchema,
   effectiveStatus: orderStatusSchema,
   appliedExpiresAt: z.string().min(1),
   unreadCount: z.number().int().nonnegative(),

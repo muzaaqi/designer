@@ -1,8 +1,11 @@
 import { z } from 'zod'
-import { userRoleSchema } from '@/lib/schema/domain'
-import type { UserRole } from '@/lib/schema/domain'
+import {
+  onboardingRoleValueSchema,
+  userRoleSchema,
+} from '@/lib/schema/domain'
+import type { OnboardingRole, UserRole } from '@/lib/schema/domain'
 
-export type { UserRole }
+export type { OnboardingRole, UserRole }
 
 /** Authenticated user payload shared across SSR loaders, guards, and client shell. */
 export const sessionUserSchema = z.object({
@@ -14,14 +17,14 @@ export const sessionUserSchema = z.object({
 })
 export type SessionUser = z.infer<typeof sessionUserSchema>
 
-/** Role choice submitted from `/onboarding`. */
+/** Role choice submitted from `/onboarding` (publicly restricted to Client or Designer). */
 export const onboardingRoleSchema = z.object({
-  role: userRoleSchema,
+  role: onboardingRoleValueSchema,
 })
 
 /** Full onboarding POST request including optional sanitized return path. */
 export const onboardingRequestSchema = z.object({
-  role: userRoleSchema,
+  role: onboardingRoleValueSchema,
   redirectTo: z.string().nullable().optional(),
 })
 export type OnboardingRequest = z.infer<typeof onboardingRequestSchema>
@@ -33,7 +36,7 @@ export const onboardingResultSchema = z.object({
 })
 export type OnboardingResult = z.infer<typeof onboardingResultSchema>
 
-export type AppNavIconKey = 'home' | 'search' | 'orders' | 'user'
+export type AppNavIconKey = 'home' | 'search' | 'orders' | 'user' | 'shield'
 
 export interface AppNavItem {
   key: string
@@ -57,6 +60,12 @@ export const APP_NAV_ITEMS_DESIGNER: readonly AppNavItem[] = [
   { key: 'profile', label: 'Profil', href: '/profile', iconKey: 'user' },
 ]
 
+/** Admin topbar & mobile bottom navigation items (strict 1-word labels). */
+export const APP_NAV_ITEMS_ADMIN: readonly AppNavItem[] = [
+  { key: 'home', label: 'Beranda', href: '/', iconKey: 'home' },
+  { key: 'admin', label: 'Admin', href: '/admin', iconKey: 'shield' },
+]
+
 function normalizePathname(pathname: string): string {
   const pathOnly = pathname.split(/[?#]/, 1)[0] ?? '/'
   if (!pathOnly || pathOnly === '/') {
@@ -73,6 +82,9 @@ export function getAppNavItems(role: UserRole | null): readonly AppNavItem[] {
   }
   if (role === 'designer') {
     return APP_NAV_ITEMS_DESIGNER
+  }
+  if (role === 'admin') {
+    return APP_NAV_ITEMS_ADMIN
   }
   return []
 }
@@ -110,6 +122,9 @@ export function shouldShowBottomNavigation(
   }
 
   const normalized = normalizePathname(pathname)
+  if (role === 'admin') {
+    return normalized === '/' || normalized === '/admin'
+  }
   if (normalized === '/' || normalized === '/orders' || normalized === '/profile') {
     return true
   }
@@ -204,6 +219,16 @@ export function resolvePostAuthRedirect(
       : '/onboarding'
   }
 
+  if (role === 'admin') {
+    if (effectivePath) {
+      const normalized = normalizePathname(effectivePath).toLowerCase()
+      if (normalized === '/admin' || normalized.startsWith('/admin/')) {
+        return effectivePath
+      }
+    }
+    return '/admin'
+  }
+
   if (role === 'designer') {
     if (effectivePath) {
       const normalized = normalizePathname(effectivePath).toLowerCase()
@@ -222,13 +247,13 @@ export function resolvePostAuthRedirect(
   return effectivePath ?? '/explore'
 }
 
-/** Parses optional role pre-selection hint (`?intent=designer`) into a valid `UserRole` or `null`. */
+/** Parses optional role pre-selection hint (`?intent=designer`) into a valid `OnboardingRole` or `null`. */
 export function resolveOnboardingIntent(
   intentParam?: string | null,
-): UserRole | null {
+): OnboardingRole | null {
   if (!intentParam) {
     return null
   }
-  const parsed = userRoleSchema.safeParse(intentParam)
+  const parsed = onboardingRoleValueSchema.safeParse(intentParam)
   return parsed.success ? parsed.data : null
 }
