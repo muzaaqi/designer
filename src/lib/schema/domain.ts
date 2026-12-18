@@ -64,6 +64,17 @@ export const PAYMENT_STATUSES = ['pending', 'paid', 'expired', 'failed'] as cons
 export const paymentStatusSchema = z.enum(PAYMENT_STATUSES)
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>
 
+/** Paid extra revision addon lifecycle statuses. */
+export const REVISION_ADDON_STATUSES = [
+  'pending',
+  'paid',
+  'declined',
+  'expired',
+  'cancelled',
+] as const
+export const revisionAddonStatusSchema = z.enum(REVISION_ADDON_STATUSES)
+export type RevisionAddonStatus = z.infer<typeof revisionAddonStatusSchema>
+
 /** Append-only escrow ledger entry types. */
 export const LEDGER_ENTRY_TYPES = ['payment_received', 'escrow_release'] as const
 export const ledgerEntryTypeSchema = z.enum(LEDGER_ENTRY_TYPES)

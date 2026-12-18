@@ -20,10 +20,12 @@ import { getExploreDesignersLogic } from '@/server/services/explore'
 import { getPublicDesignerProfileLogic } from '@/server/services/profile'
 import {
   approveOrderDesignInputSchema,
+  cancelOrDeclineExtraRevisionInputSchema,
   computeOrderDeadline,
   extractDeliveryFileName,
   orderDeliveryItemSchema,
   orderReviewItemSchema,
+  proposeExtraRevisionInputSchema,
   requestOrderRevisionInputSchema,
   resolveNextVersionMeta,
   resolveRevisionQuotaState,
@@ -37,8 +39,10 @@ import {
   uploadDeliveryPreviewImage,
 } from '@/lib/media/delivery-upload'
 import {
+  STANDARD_FREE_REVISIONS,
   computeDesignerLedgerSummary,
   orderDetailDataSchema,
+  sendOfferInputSchema,
 } from '@/lib/schema/orders'
 import type { SessionUser } from '@/lib/schema/auth'
 import { getOrderDetailLogic } from '@/server/services/orders'
@@ -260,6 +264,63 @@ describe('Task 1: Isomorphic Delivery & Review Contracts, R2 Key Guards & Upload
       remaining: 0,
       isExhausted: true,
     })
+
+    expect(STANDARD_FREE_REVISIONS).toBe(2)
+    const defaultOffer = sendOfferInputSchema.parse({
+      orderId: 'ord-1',
+      price: 1_500_000,
+      durationDays: 7,
+      deliverables: ['Denah 2D'],
+    })
+    expect(defaultOffer.maxRevisions).toBe(2)
+
+    const quotaWithPaid = resolveRevisionQuotaState({
+      revisionsUsed: 2,
+      maxRevisions: 2,
+      paidRevisionsGranted: 1,
+    })
+    expect(quotaWithPaid).toMatchObject({
+      revisionsUsed: 2,
+      freeRevisions: 2,
+      paidRevisionsGranted: 1,
+      maxRevisions: 3,
+      remaining: 1,
+      isExhausted: false,
+    })
+    expect(quotaWithPaid.summaryLabel).toContain('2 gratis + 1 berbayar')
+
+    expect(
+      proposeExtraRevisionInputSchema.safeParse({
+        orderId: 'ord-1',
+        price: 150_000,
+        notes: 'Penyesuaian pencahayaan dan material plafon',
+      }).success,
+    ).toBe(true)
+    expect(
+      proposeExtraRevisionInputSchema.safeParse({
+        orderId: 'ord-1',
+        price: 0,
+      }).success,
+    ).toBe(false)
+    expect(
+      proposeExtraRevisionInputSchema.safeParse({
+        orderId: 'ord-1',
+        price: 100_000.5,
+      }).success,
+    ).toBe(false)
+    expect(
+      proposeExtraRevisionInputSchema.safeParse({
+        orderId: 'ord-1',
+        price: 150_000,
+        notes: 'x'.repeat(501),
+      }).success,
+    ).toBe(false)
+    expect(
+      cancelOrDeclineExtraRevisionInputSchema.safeParse({
+        orderId: 'ord-1',
+        addonId: 'addon-1',
+      }).success,
+    ).toBe(true)
 
     expect(resolveNextVersionMeta([])).toEqual({
       versionNumber: 1,

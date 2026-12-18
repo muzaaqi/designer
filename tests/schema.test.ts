@@ -6,6 +6,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core'
 import {
   ORDER_STATUSES,
   MESSAGE_TYPES,
+  REVISION_ADDON_STATUSES,
   chatMessageInputSchema,
   designerProfileInputSchema,
   favoriteToggleSchema,
@@ -17,10 +18,13 @@ import {
   briefs,
   designerProfiles,
   favorites,
+  ledgerEntries,
   messages,
   orders,
+  payments,
   portfolioItems,
   reviews,
+  revisionAddons,
 } from '@/server/db/schema/index'
 import { getSampleSeedDataset, seedDatabase } from '@/server/db/seed'
 import { isDatabaseConfigured } from '@/server/services/landing'
@@ -360,5 +364,56 @@ describe('Final Review Fixes (Important Findings)', () => {
         nodeEnv: 'development',
       }),
     ).rejects.toThrow('DATABASE_URL')
+  })
+
+  it('defines revision_addons table, extra_revisions_granted, revision_addon_id, and partial ledger unique indexes', () => {
+    expect(REVISION_ADDON_STATUSES).toEqual([
+      'pending',
+      'paid',
+      'declined',
+      'expired',
+      'cancelled',
+    ])
+
+    const orderCols = getTableColumns(orders)
+    expect(orderCols.extraRevisionsGranted.name).toBe('extra_revisions_granted')
+
+    expect(getTableName(revisionAddons)).toBe('revision_addons')
+    const addonCols = getTableColumns(revisionAddons)
+    expect(addonCols.orderId.name).toBe('order_id')
+    expect(addonCols.designerId.name).toBe('designer_id')
+    expect(addonCols.price.name).toBe('price')
+    expect(addonCols.status.name).toBe('status')
+    expect(addonCols.expiresAt.name).toBe('expires_at')
+    expect(addonCols.paidAt.name).toBe('paid_at')
+
+    const addonConfig = getTableConfig(revisionAddons)
+    const pendingAddonIdx = addonConfig.indexes.find(
+      (idx) => idx.config.name === 'revision_addons_order_pending_uidx',
+    )
+    expect(pendingAddonIdx?.config.unique).toBe(true)
+    expect(
+      addonConfig.checks.some((c) => c.name === 'revision_addons_price_positive'),
+    ).toBe(true)
+
+    const paymentCols = getTableColumns(payments)
+    expect(paymentCols.revisionAddonId.name).toBe('revision_addon_id')
+
+    const ledgerCols = getTableColumns(ledgerEntries)
+    expect(ledgerCols.referenceId.name).toBe('reference_id')
+    const ledgerConfig = getTableConfig(ledgerEntries)
+    const baseLedgerIdx = ledgerConfig.indexes.find(
+      (idx) => idx.config.name === 'ledger_entries_order_type_uidx',
+    )
+    const addonLedgerIdx = ledgerConfig.indexes.find(
+      (idx) => idx.config.name === 'ledger_entries_reference_type_uidx',
+    )
+    expect(baseLedgerIdx?.config.unique).toBe(true)
+    expect(baseLedgerIdx?.config.where).toBeDefined()
+    expect(addonLedgerIdx?.config.unique).toBe(true)
+    expect(
+      addonLedgerIdx?.config.columns.map((c) => ('name' in c ? c.name : '')),
+    ).toEqual(['reference_id', 'entry_type'])
+    expect(addonLedgerIdx?.config.where).toBeDefined()
   })
 })

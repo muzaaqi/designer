@@ -10,10 +10,14 @@ import {
   uniqueIndex,
   check,
 } from 'drizzle-orm/pg-core'
-import type { OfferStatus, OrderStatus } from '../../../lib/schema/domain.ts'
+import type {
+  OfferStatus,
+  OrderStatus,
+  RevisionAddonStatus,
+} from '../../../lib/schema/domain.ts'
 import { user } from './auth.ts'
 
-export type { OfferStatus, OrderStatus }
+export type { OfferStatus, OrderStatus, RevisionAddonStatus }
 
 export const briefs = pgTable('briefs', {
   id: text('id')
@@ -63,6 +67,7 @@ export const orders = pgTable(
     paymentExpiresAt: timestamp('payment_expires_at'),
     completedAt: timestamp('completed_at'),
     revisionsUsed: integer('revisions_used').default(0).notNull(),
+    extraRevisionsGranted: integer('extra_revisions_granted').default(0).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -143,5 +148,37 @@ export const reviews = pgTable(
     uniqueIndex('reviews_order_uidx').on(table.orderId),
     index('reviews_designer_idx').on(table.designerId),
     check('reviews_rating_range', sql`${table.rating} >= 1 AND ${table.rating} <= 5`),
+  ],
+)
+
+export const revisionAddons = pgTable(
+  'revision_addons',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    designerId: text('designer_id')
+      .notNull()
+      .references(() => user.id),
+    price: integer('price').notNull(),
+    notes: text('notes'),
+    status: text('status')
+      .$type<RevisionAddonStatus>()
+      .default('pending')
+      .notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    paidAt: timestamp('paid_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('revision_addons_order_idx').on(table.orderId),
+    uniqueIndex('revision_addons_order_pending_uidx')
+      .on(table.orderId)
+      .where(sql`${table.status} = 'pending'`),
+    check('revision_addons_price_positive', sql`${table.price} > 0`),
   ],
 )

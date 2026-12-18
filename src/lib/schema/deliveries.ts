@@ -7,6 +7,8 @@ export const MAX_DELIVERY_FINAL_FILES = 10
 export const MIN_REVISION_NOTE_LENGTH = 5
 export const MAX_REVISION_NOTE_LENGTH = 2000
 export const MAX_DELIVERY_NOTES_LENGTH = 2000
+export const MAX_REVISION_ADDON_NOTES_LENGTH = 500
+export const MAX_REVISION_ADDON_PRICE_IDR = 2_147_483_647
 
 const DAY_MS = 86_400_000
 
@@ -87,6 +89,40 @@ export type ApproveOrderDesignInput = z.infer<
 export const submitOrderReviewInputSchema = reviewInputSchema
 export type SubmitOrderReviewInput = z.infer<
   typeof submitOrderReviewInputSchema
+>
+
+export const proposeExtraRevisionInputSchema = z.object({
+  orderId: z.string().trim().min(1, 'ID pesanan wajib diisi.'),
+  price: z
+    .number('Biaya revisi tambahan harus berupa angka.')
+    .int('Biaya revisi tambahan harus berupa rupiah bulat.')
+    .min(1, 'Biaya revisi tambahan harus lebih besar dari Rp 0.')
+    .max(
+      MAX_REVISION_ADDON_PRICE_IDR,
+      'Biaya revisi tambahan maksimal Rp 2.147.483.647.',
+    ),
+  notes: z
+    .string()
+    .trim()
+    .max(
+      MAX_REVISION_ADDON_NOTES_LENGTH,
+      `Catatan revisi tambahan maksimal ${MAX_REVISION_ADDON_NOTES_LENGTH} karakter.`,
+    )
+    .nullable()
+    .optional()
+    .default(null)
+    .transform((value) => (value && value.length > 0 ? value : null)),
+})
+export type ProposeExtraRevisionInput = z.infer<
+  typeof proposeExtraRevisionInputSchema
+>
+
+export const cancelOrDeclineExtraRevisionInputSchema = z.object({
+  orderId: z.string().trim().min(1, 'ID pesanan wajib diisi.'),
+  addonId: z.string().trim().min(1, 'ID revisi tambahan wajib diisi.'),
+})
+export type CancelOrDeclineExtraRevisionInput = z.infer<
+  typeof cancelOrDeclineExtraRevisionInputSchema
 >
 
 export const orderDeliveryItemSchema = z.object({
@@ -205,21 +241,28 @@ export function computeOrderDeadline(
 
 export interface RevisionQuotaState {
   revisionsUsed: number
+  freeRevisions: number | null
+  paidRevisionsGranted: number
   maxRevisions: number | null
   remaining: number | null
   isExhausted: boolean
   summaryLabel: string
 }
 
-/** Summarizes current revision usage against optional offer revision cap (`FR-17`). */
+/** Summarizes current revision usage against offer free revision cap plus paid extra revisions. */
 export function resolveRevisionQuotaState(params: {
   revisionsUsed: number
   maxRevisions: number | null
+  paidRevisionsGranted?: number
 }): RevisionQuotaState {
   const used = Math.max(0, params.revisionsUsed)
+  const paid = Math.max(0, Math.trunc(params.paidRevisionsGranted ?? 0))
+
   if (params.maxRevisions === null) {
     return {
       revisionsUsed: used,
+      freeRevisions: null,
+      paidRevisionsGranted: paid,
       maxRevisions: null,
       remaining: null,
       isExhausted: false,
@@ -230,18 +273,23 @@ export function resolveRevisionQuotaState(params: {
     }
   }
 
-  const max = Math.max(0, params.maxRevisions)
-  const remaining = Math.max(0, max - used)
-  const isExhausted = used >= max
+  const free = Math.max(0, params.maxRevisions)
+  const totalMax = free + paid
+  const remaining = Math.max(0, totalMax - used)
+  const isExhausted = used >= totalMax
+  const breakdownSuffix =
+    paid > 0 ? ` (${free} gratis + ${paid} berbayar)` : ''
 
   return {
     revisionsUsed: used,
-    maxRevisions: max,
+    freeRevisions: free,
+    paidRevisionsGranted: paid,
+    maxRevisions: totalMax,
     remaining,
     isExhausted,
     summaryLabel: isExhausted
-      ? `Kuota revisi habis (${used} dari ${max} terpakai)`
-      : `Revisi terpakai: ${used} dari ${max}`,
+      ? `Kuota revisi habis (${used} dari ${totalMax} terpakai${breakdownSuffix ? `, ${free} gratis + ${paid} berbayar` : ''})`
+      : `Revisi terpakai: ${used} dari ${totalMax}${breakdownSuffix}`,
   }
 }
 

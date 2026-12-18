@@ -8,6 +8,8 @@ import {
   messageTypeSchema,
   offerStatusSchema,
   orderStatusSchema,
+  paymentStatusSchema,
+  revisionAddonStatusSchema,
   roomCategorySchema,
   userRoleSchema,
 } from '@/lib/schema/domain'
@@ -19,6 +21,8 @@ import type {
 export const APPLIED_RESPONSE_WINDOW_MS = 48 * 60 * 60 * 1000
 export const OFFER_VALIDITY_WINDOW_MS = 24 * 60 * 60 * 1000
 export const PAYMENT_VALIDITY_WINDOW_MS = 24 * 60 * 60 * 1000
+export const REVISION_ADDON_VALIDITY_WINDOW_MS = 24 * 60 * 60 * 1000
+export const STANDARD_FREE_REVISIONS = 2
 
 export const MAX_OFFER_PRICE_IDR = 2_147_483_647
 export const MAX_OFFER_DURATION_DAYS = 365
@@ -315,7 +319,7 @@ export const sendOfferInputSchema = z.object({
     )
     .nullable()
     .optional()
-    .default(null),
+    .default(STANDARD_FREE_REVISIONS),
 })
 export type SendOfferInput = z.infer<typeof sendOfferInputSchema>
 
@@ -420,6 +424,24 @@ export const orderMessagePreviewSchema = z.object({
 })
 export type OrderMessagePreview = z.infer<typeof orderMessagePreviewSchema>
 
+export const orderRevisionAddonItemSchema = z.object({
+  id: z.string().min(1),
+  orderId: z.string().min(1),
+  designerId: z.string().min(1),
+  price: z.number().int().positive(),
+  notes: z.string().nullable(),
+  status: revisionAddonStatusSchema,
+  expiresAt: z.string().min(1),
+  paidAt: z.string().nullable(),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  pendingPaymentInvoiceNumber: z.string().nullable().optional().default(null),
+  pendingPaymentUrl: z.string().nullable().optional().default(null),
+  pendingPaymentExpiresAt: z.string().nullable().optional().default(null),
+  pendingPaymentStatus: paymentStatusSchema.nullable().optional().default(null),
+})
+export type OrderRevisionAddonItem = z.infer<typeof orderRevisionAddonItemSchema>
+
 export const orderDetailDataSchema = z.object({
   role: userRoleSchema,
   effectiveStatus: orderStatusSchema,
@@ -444,6 +466,7 @@ export const orderDetailDataSchema = z.object({
     paymentExpiresAt: z.string().nullable().optional(),
     completedAt: z.string().nullable(),
     revisionsUsed: z.number().int().nonnegative(),
+    extraRevisionsGranted: z.number().int().nonnegative().optional().default(0),
     createdAt: z.string().min(1),
     updatedAt: z.string().min(1),
   }),
@@ -453,6 +476,9 @@ export const orderDetailDataSchema = z.object({
   messagesPreview: z.array(orderMessagePreviewSchema),
   deliveries: z.array(orderDeliveryItemSchema).optional(),
   review: orderReviewItemSchema.nullable().optional(),
+  revisionAddons: z.array(orderRevisionAddonItemSchema).optional().default([]),
+  activeRevisionAddon: orderRevisionAddonItemSchema.nullable().optional().default(null),
+  paidRevisionAddonsTotal: z.number().int().nonnegative().optional().default(0),
 })
 export type OrderDetailData = z.infer<typeof orderDetailDataSchema>
 

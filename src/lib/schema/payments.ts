@@ -57,6 +57,35 @@ export type CreateOrderPaymentInput = z.infer<
   typeof createOrderPaymentInputSchema
 >
 
+export const createRevisionAddonPaymentInputSchema = z.object({
+  orderId: z.string().trim().min(1, 'ID pesanan wajib diisi.'),
+  addonId: z.string().trim().min(1, 'ID revisi tambahan wajib diisi.'),
+})
+export type CreateRevisionAddonPaymentInput = z.infer<
+  typeof createRevisionAddonPaymentInputSchema
+>
+
+export const reconcileRevisionAddonPaymentInputSchema = z.object({
+  orderId: z.string().trim().min(1, 'ID pesanan wajib diisi.'),
+  addonId: z.string().trim().min(1, 'ID revisi tambahan wajib diisi.'),
+})
+export type ReconcileRevisionAddonPaymentInput = z.infer<
+  typeof reconcileRevisionAddonPaymentInputSchema
+>
+
+export const createRevisionAddonPaymentResultSchema = z.object({
+  orderId: z.string().min(1),
+  addonId: z.string().min(1),
+  invoiceNumber: z.string().min(1).max(MAX_DOKU_INVOICE_NUMBER_LENGTH),
+  paymentUrl: z.url({ protocol: /^https?$/ }),
+  amount: z.number().int().positive(),
+  expiresAt: z.string().min(1),
+  reused: z.boolean(),
+})
+export type CreateRevisionAddonPaymentResult = z.infer<
+  typeof createRevisionAddonPaymentResultSchema
+>
+
 export const reconcileOrderPaymentInputSchema = z.object({
   orderId: z.string().trim().min(1, 'ID pesanan wajib diisi.'),
   reconcile: z.boolean().optional().default(false),
