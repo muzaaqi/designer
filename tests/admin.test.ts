@@ -768,3 +768,18 @@ describe('Task 4: Admin Dashboard UI Panels, Skeleton & Error Boundary', () => {
     }
   })
 })
+
+describe('Task 5: /admin Route Contract', () => {
+  it('declares admin-only beforeLoad guard, loader, pendingComponent, and errorComponent in src/routes/admin.tsx', () => {
+    const routeSrc = readFileSync(
+      resolve(process.cwd(), 'src/routes/admin.tsx'),
+      'utf8',
+    )
+    expect(routeSrc).toContain("createFileRoute('/admin')")
+    expect(routeSrc).toContain('requireAuthBeforeLoad')
+    expect(routeSrc).toContain("allowedRoles: ['admin']")
+    expect(routeSrc).toContain('getAdminDashboardDataFn')
+    expect(routeSrc).toContain('pendingComponent: AdminSkeleton')
+    expect(routeSrc).toContain('errorComponent: AdminErrorBoundary')
+  })
+})

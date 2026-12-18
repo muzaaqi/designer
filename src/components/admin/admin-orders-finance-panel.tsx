@@ -116,16 +116,16 @@ export function AdminOrdersFinancePanel({
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="flex flex-col gap-4">
+        <CardContent>
+          <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1">
-              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <div className="flex flex-1 items-center gap-2">
+              <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
               <Input
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Cari ID pesanan, klien, desainer, atau invoice..."
-                className="pl-9"
               />
             </div>
 
@@ -225,6 +225,7 @@ export function AdminOrdersFinancePanel({
               })}
             </div>
           )}
+          </div>
         </CardContent>
       </Card>
 

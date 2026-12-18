@@ -96,27 +96,33 @@ export function AdminDashboardView({ viewer, data }: AdminDashboardViewProps) {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="users" className="pt-4">
-            <AdminUsersPanel
-              viewerUserId={viewer.id}
-              users={data.users}
-              onMutated={handleRefresh}
-            />
+          <TabsContent value="users">
+            <div className="pt-4">
+              <AdminUsersPanel
+                viewerUserId={viewer.id}
+                users={data.users}
+                onMutated={handleRefresh}
+              />
+            </div>
           </TabsContent>
 
-          <TabsContent value="finance" className="pt-4">
-            <AdminOrdersFinancePanel
-              orders={data.orders}
-              payments={data.payments}
-            />
+          <TabsContent value="finance">
+            <div className="pt-4">
+              <AdminOrdersFinancePanel
+                orders={data.orders}
+                payments={data.payments}
+              />
+            </div>
           </TabsContent>
 
-          <TabsContent value="moderation" className="pt-4">
-            <AdminModerationPanel
-              reviews={data.reviews}
-              portfolioItems={data.portfolioItems}
-              onMutated={handleRefresh}
-            />
+          <TabsContent value="moderation">
+            <div className="pt-4">
+              <AdminModerationPanel
+                reviews={data.reviews}
+                portfolioItems={data.portfolioItems}
+                onMutated={handleRefresh}
+              />
+            </div>
           </TabsContent>
         </Tabs>
       </div>
