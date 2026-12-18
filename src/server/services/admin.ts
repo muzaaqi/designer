@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm'
+import { asc, desc, eq } from 'drizzle-orm'
 import { db } from '@/server/db/index.ts'
 import {
   briefs,
@@ -15,8 +15,18 @@ import {
 import { getServerEnv } from '@/server/env.ts'
 import { requireAuthenticatedUser } from '@/server/services/auth-guard.ts'
 import { isDatabaseConfigured } from '@/server/services/landing.ts'
-import { adminDashboardDataSchema } from '@/lib/schema/admin.ts'
-import type { AdminDashboardData } from '@/lib/schema/admin.ts'
+import {
+  adminDashboardDataSchema,
+  adminDeletePortfolioItemInputSchema,
+  adminDeleteReviewInputSchema,
+  adminUpdateUserRoleInputSchema,
+} from '@/lib/schema/admin.ts'
+import type {
+  AdminDashboardData,
+  AdminDeletePortfolioItemInput,
+  AdminDeleteReviewInput,
+  AdminUpdateUserRoleInput,
+} from '@/lib/schema/admin.ts'
 import type { SessionUser } from '@/lib/schema/auth.ts'
 import { roomCategorySchema, userRoleSchema } from '@/lib/schema/domain.ts'
 import type {
@@ -133,6 +143,30 @@ export interface AdminSnapshot {
 export interface AdminDashboardDeps {
   isDbConfigured?: () => boolean
   loadSnapshot?: () => Promise<AdminSnapshot>
+  now?: () => Date
+}
+
+export interface AdminMutationTx {
+  findUserById: (
+    userId: string,
+  ) => Promise<{ id: string; role: string | null } | null>
+  updateUserRole: (
+    userId: string,
+    role: UserRole,
+    now: Date,
+  ) => Promise<boolean>
+  ensureDesignerProfile: (userId: string, now: Date) => Promise<void>
+  deleteReviewById: (reviewId: string) => Promise<boolean>
+  findPortfolioItemById: (
+    portfolioItemId: string,
+  ) => Promise<{ id: string; designerId: string; isCover: boolean } | null>
+  deletePortfolioItemById: (portfolioItemId: string) => Promise<boolean>
+  promoteNextPortfolioCover: (designerId: string) => Promise<string | null>
+}
+
+export interface AdminMutationDeps {
+  isDbConfigured?: () => boolean
+  runInTransaction?: <T>(cb: (tx: AdminMutationTx) => Promise<T>) => Promise<T>
   now?: () => Date
 }
 
@@ -586,4 +620,258 @@ export async function getAdminDashboardData(
     allowedRoles: ['admin'],
   })
   return getAdminDashboardDataLogic(admin)
+}
+
+async function runDrizzleAdminTransaction<T>(
+  cb: (tx: AdminMutationTx) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (drizzleTx) => {
+    const adapter: AdminMutationTx = {
+      findUserById: async (userId) => {
+        const rows = await drizzleTx
+          .select({ id: user.id, role: user.role })
+          .from(user)
+          .where(eq(user.id, userId))
+          .for('update')
+          .limit(1)
+        return rows.at(0) ?? null
+      },
+      updateUserRole: async (userId, role, now) => {
+        const rows = await drizzleTx
+          .update(user)
+          .set({ role, updatedAt: now })
+          .where(eq(user.id, userId))
+          .returning({ id: user.id })
+        return rows.length > 0
+      },
+      ensureDesignerProfile: async (userId, now) => {
+        await drizzleTx
+          .insert(designerProfiles)
+          .values({
+            userId,
+            lastSeenAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoNothing({ target: designerProfiles.userId })
+      },
+      deleteReviewById: async (reviewId) => {
+        const rows = await drizzleTx
+          .delete(reviews)
+          .where(eq(reviews.id, reviewId))
+          .returning({ id: reviews.id })
+        return rows.length > 0
+      },
+      findPortfolioItemById: async (portfolioItemId) => {
+        const rows = await drizzleTx
+          .select({
+            id: portfolioItems.id,
+            designerId: portfolioItems.designerId,
+            isCover: portfolioItems.isCover,
+          })
+          .from(portfolioItems)
+          .where(eq(portfolioItems.id, portfolioItemId))
+          .for('update')
+          .limit(1)
+        return rows.at(0) ?? null
+      },
+      deletePortfolioItemById: async (portfolioItemId) => {
+        const rows = await drizzleTx
+          .delete(portfolioItems)
+          .where(eq(portfolioItems.id, portfolioItemId))
+          .returning({ id: portfolioItems.id })
+        return rows.length > 0
+      },
+      promoteNextPortfolioCover: async (designerId) => {
+        const remaining = await drizzleTx
+          .select({ id: portfolioItems.id })
+          .from(portfolioItems)
+          .where(eq(portfolioItems.designerId, designerId))
+          .orderBy(asc(portfolioItems.sortOrder), desc(portfolioItems.createdAt))
+          .limit(1)
+        const next = remaining.at(0)
+        if (!next) {
+          return null
+        }
+        await drizzleTx
+          .update(portfolioItems)
+          .set({ isCover: true })
+          .where(eq(portfolioItems.id, next.id))
+        return next.id
+      },
+    }
+    return cb(adapter)
+  })
+}
+
+function assertAdminDbReady(deps?: AdminMutationDeps): void {
+  const configured = (deps?.isDbConfigured ?? defaultIsDbConfigured)()
+  if (!configured) {
+    throw new AdminError(
+      'SERVICE_UNAVAILABLE',
+      'Database belum dikonfigurasi.',
+      503,
+    )
+  }
+}
+
+/** Updates a user's platform role atomically, preventing admin self-demotion and initializing designer profiles. */
+export async function updateUserRoleByAdminLogic(
+  callerUser: SessionUser | null,
+  rawInput: AdminUpdateUserRoleInput,
+  deps?: AdminMutationDeps,
+): Promise<{ userId: string; role: UserRole }> {
+  const admin = assertAdminCaller(callerUser)
+  const parsed = adminUpdateUserRoleInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new AdminError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'Parameter perubahan peran tidak valid.',
+      400,
+    )
+  }
+
+  if (admin.id === parsed.data.userId && parsed.data.role !== 'admin') {
+    throw new AdminError(
+      'CONFLICT',
+      'Admin tidak dapat menurunkan peran akunnya sendiri.',
+      409,
+    )
+  }
+
+  assertAdminDbReady(deps)
+  const now = (deps?.now ?? (() => new Date()))()
+  const runTx = deps?.runInTransaction ?? runDrizzleAdminTransaction
+
+  return runTx(async (tx) => {
+    const existing = await tx.findUserById(parsed.data.userId)
+    if (!existing) {
+      throw new AdminError('NOT_FOUND', 'Pengguna tidak ditemukan.', 404)
+    }
+
+    const updated = await tx.updateUserRole(
+      parsed.data.userId,
+      parsed.data.role,
+      now,
+    )
+    if (!updated) {
+      throw new AdminError(
+        'SERVICE_UNAVAILABLE',
+        'Gagal memperbarui peran pengguna.',
+        500,
+      )
+    }
+
+    if (parsed.data.role === 'designer') {
+      await tx.ensureDesignerProfile(parsed.data.userId, now)
+    }
+
+    return { userId: parsed.data.userId, role: parsed.data.role }
+  })
+}
+
+/** Removes an inappropriate or spam review from the platform. */
+export async function deleteReviewByAdminLogic(
+  callerUser: SessionUser | null,
+  rawInput: AdminDeleteReviewInput,
+  deps?: AdminMutationDeps,
+): Promise<{ reviewId: string }> {
+  assertAdminCaller(callerUser)
+  const parsed = adminDeleteReviewInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new AdminError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'ID ulasan tidak valid.',
+      400,
+    )
+  }
+
+  assertAdminDbReady(deps)
+  const runTx = deps?.runInTransaction ?? runDrizzleAdminTransaction
+
+  return runTx(async (tx) => {
+    const deleted = await tx.deleteReviewById(parsed.data.reviewId)
+    if (!deleted) {
+      throw new AdminError('NOT_FOUND', 'Ulasan tidak ditemukan.', 404)
+    }
+    return { reviewId: parsed.data.reviewId }
+  })
+}
+
+/** Removes a moderated portfolio work and promotes the next remaining work as cover when needed. */
+export async function deletePortfolioItemByAdminLogic(
+  callerUser: SessionUser | null,
+  rawInput: AdminDeletePortfolioItemInput,
+  deps?: AdminMutationDeps,
+): Promise<{ portfolioItemId: string; promotedCoverId: string | null }> {
+  assertAdminCaller(callerUser)
+  const parsed = adminDeletePortfolioItemInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new AdminError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'ID karya portofolio tidak valid.',
+      400,
+    )
+  }
+
+  assertAdminDbReady(deps)
+  const runTx = deps?.runInTransaction ?? runDrizzleAdminTransaction
+
+  return runTx(async (tx) => {
+    const target = await tx.findPortfolioItemById(parsed.data.portfolioItemId)
+    if (!target) {
+      throw new AdminError(
+        'NOT_FOUND',
+        'Karya portofolio tidak ditemukan.',
+        404,
+      )
+    }
+
+    const deleted = await tx.deletePortfolioItemById(target.id)
+    if (!deleted) {
+      throw new AdminError(
+        'NOT_FOUND',
+        'Karya portofolio tidak ditemukan.',
+        404,
+      )
+    }
+
+    const promotedCoverId = target.isCover
+      ? await tx.promoteNextPortfolioCover(target.designerId)
+      : null
+
+    return {
+      portfolioItemId: target.id,
+      promotedCoverId,
+    }
+  })
+}
+
+export async function updateUserRoleByAdmin(
+  headers: Headers,
+  input: AdminUpdateUserRoleInput,
+): Promise<{ userId: string; role: UserRole }> {
+  const admin = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['admin'],
+  })
+  return updateUserRoleByAdminLogic(admin, input)
+}
+
+export async function deleteReviewByAdmin(
+  headers: Headers,
+  input: AdminDeleteReviewInput,
+): Promise<{ reviewId: string }> {
+  const admin = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['admin'],
+  })
+  return deleteReviewByAdminLogic(admin, input)
+}
+
+export async function deletePortfolioItemByAdmin(
+  headers: Headers,
+  input: AdminDeletePortfolioItemInput,
+): Promise<{ portfolioItemId: string; promotedCoverId: string | null }> {
+  const admin = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['admin'],
+  })
+  return deletePortfolioItemByAdminLogic(admin, input)
 }

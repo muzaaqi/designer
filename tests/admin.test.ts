@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'bun:test'
 import type { SessionUser } from '@/lib/schema/auth'
 import {
@@ -8,8 +10,12 @@ import {
 } from '@/lib/schema/admin'
 import {
   AdminError,
+  deletePortfolioItemByAdminLogic,
+  deleteReviewByAdminLogic,
   getAdminDashboardDataLogic,
+  updateUserRoleByAdminLogic,
 } from '@/server/services/admin'
+import type { AdminMutationTx } from '@/server/services/admin'
 
 const BASE_NOW = new Date('2026-12-18T10:00:00.000Z')
 
@@ -349,5 +355,183 @@ describe('Task 2: Admin Schemas & Platform Overview Read Service', () => {
     expect(addonPayment?.kind).toBe('revision_addon')
     expect(result.reviews).toHaveLength(2)
     expect(result.portfolioItems).toHaveLength(1)
+  })
+})
+
+describe('Task 3: Admin Mutation Services & Server Functions', () => {
+  it('updateUserRoleByAdminLogic blocks non-admins, prevents self-demotion, and ensures designer profile on designer promotion', async () => {
+    const users = [
+      { id: 'adm-1', role: 'admin' as string | null },
+      { id: 'cli-1', role: 'client' as string | null },
+    ]
+    const ensuredDesignerIds: string[] = []
+
+    const deps = {
+      isDbConfigured: () => true,
+      now: () => BASE_NOW,
+      runInTransaction: async <T>(cb: (tx: AdminMutationTx) => Promise<T>) =>
+        cb({
+          findUserById: async (id) => users.find((u) => u.id === id) ?? null,
+          updateUserRole: async (id, role) => {
+            const target = users.find((u) => u.id === id)
+            if (!target) return false
+            target.role = role
+            return true
+          },
+          ensureDesignerProfile: async (id) => {
+            ensuredDesignerIds.push(id)
+          },
+          deleteReviewById: async () => false,
+          findPortfolioItemById: async () => null,
+          deletePortfolioItemById: async () => false,
+          promoteNextPortfolioCover: async () => null,
+        }),
+    }
+
+    await expect(
+      updateUserRoleByAdminLogic(
+        clientUser,
+        { userId: 'cli-1', role: 'admin' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    // Self-demotion blocked (409)
+    await expect(
+      updateUserRoleByAdminLogic(
+        adminUser,
+        { userId: 'adm-1', role: 'client' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+
+    // Nonexistent user (404)
+    await expect(
+      updateUserRoleByAdminLogic(
+        adminUser,
+        { userId: 'usr-missing', role: 'designer' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', statusCode: 404 })
+
+    // Switching client -> designer ensures designer_profiles row
+    const updated = await updateUserRoleByAdminLogic(
+      adminUser,
+      { userId: 'cli-1', role: 'designer' },
+      deps,
+    )
+    expect(updated).toEqual({ userId: 'cli-1', role: 'designer' })
+    expect(users.find((u) => u.id === 'cli-1')?.role).toBe('designer')
+    expect(ensuredDesignerIds).toEqual(['cli-1'])
+  })
+
+  it('deleteReviewByAdminLogic and deletePortfolioItemByAdminLogic enforce admin auth, 404s, and cover reassignment', async () => {
+    const reviewsStore = [{ id: 'rev-1' }]
+    const portfolioStore = [
+      { id: 'port-cover', designerId: 'prof-1', isCover: true, sortOrder: 0 },
+      { id: 'port-next', designerId: 'prof-1', isCover: false, sortOrder: 1 },
+    ]
+
+    const deps = {
+      isDbConfigured: () => true,
+      now: () => BASE_NOW,
+      runInTransaction: async <T>(cb: (tx: AdminMutationTx) => Promise<T>) =>
+        cb({
+          findUserById: async () => null,
+          updateUserRole: async () => false,
+          ensureDesignerProfile: async () => {},
+          deleteReviewById: async (reviewId) => {
+            const idx = reviewsStore.findIndex((r) => r.id === reviewId)
+            if (idx < 0) return false
+            reviewsStore.splice(idx, 1)
+            return true
+          },
+          findPortfolioItemById: async (portfolioItemId) =>
+            portfolioStore.find((p) => p.id === portfolioItemId) ?? null,
+          deletePortfolioItemById: async (portfolioItemId) => {
+            const idx = portfolioStore.findIndex((p) => p.id === portfolioItemId)
+            if (idx < 0) return false
+            portfolioStore.splice(idx, 1)
+            return true
+          },
+          promoteNextPortfolioCover: async (designerId) => {
+            const next = portfolioStore
+              .filter((p) => p.designerId === designerId)
+              .sort((a, b) => a.sortOrder - b.sortOrder)
+              .at(0)
+            if (!next) return null
+            next.isCover = true
+            return next.id
+          },
+        }),
+    }
+
+    await expect(
+      deleteReviewByAdminLogic(designerUser, { reviewId: 'rev-1' }, deps),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    await expect(
+      deleteReviewByAdminLogic(adminUser, { reviewId: 'rev-missing' }, deps),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', statusCode: 404 })
+
+    const deletedRev = await deleteReviewByAdminLogic(
+      adminUser,
+      { reviewId: 'rev-1' },
+      deps,
+    )
+    expect(deletedRev).toEqual({ reviewId: 'rev-1' })
+    expect(reviewsStore).toHaveLength(0)
+
+    await expect(
+      deletePortfolioItemByAdminLogic(
+        clientUser,
+        { portfolioItemId: 'port-cover' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    await expect(
+      deletePortfolioItemByAdminLogic(
+        adminUser,
+        { portfolioItemId: 'port-missing' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', statusCode: 404 })
+
+    const deletedPort = await deletePortfolioItemByAdminLogic(
+      adminUser,
+      { portfolioItemId: 'port-cover' },
+      deps,
+    )
+    expect(deletedPort).toEqual({
+      portfolioItemId: 'port-cover',
+      promotedCoverId: 'port-next',
+    })
+    expect(portfolioStore).toHaveLength(1)
+    expect(portfolioStore[0]?.isCover).toBe(true)
+  })
+
+  it('isolates server-only modules from src/server/functions/admin.ts and exports exact 4 server functions', async () => {
+    const fnSource = readFileSync(
+      resolve(process.cwd(), 'src/server/functions/admin.ts'),
+      'utf8',
+    )
+    const staticImports =
+      fnSource.match(/^import\s+[\s\S]*?from\s+['"][^'"]+['"]/gm) ?? []
+    for (const line of staticImports) {
+      expect(line).not.toContain('@/server/db')
+      expect(line).not.toContain('@/server/env')
+      expect(line).not.toContain('@/server/auth')
+      expect(line).not.toContain('@/server/services')
+      expect(line).not.toContain('drizzle-orm')
+    }
+
+    const adminFns = await import('@/server/functions/admin')
+    expect(Object.keys(adminFns).sort()).toEqual([
+      'deletePortfolioItemByAdminFn',
+      'deleteReviewByAdminFn',
+      'getAdminDashboardDataFn',
+      'updateUserRoleByAdminFn',
+    ])
   })
 })
