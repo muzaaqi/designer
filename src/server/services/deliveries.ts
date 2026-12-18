@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import { db } from '@/server/db/index.ts'
 import {
@@ -7,7 +7,9 @@ import {
   messages,
   offers,
   orders,
+  payments,
   reviews,
+  revisionAddons,
   user,
 } from '@/server/db/schema/index.ts'
 import { getServerEnv } from '@/server/env.ts'
@@ -20,8 +22,10 @@ import type { SessionUser } from '@/lib/schema/auth.ts'
 import { chatMessageItemSchema } from '@/lib/schema/chat.ts'
 import {
   approveOrderDesignInputSchema,
+  cancelOrDeclineExtraRevisionInputSchema,
   computeOrderDeadline,
   orderReviewItemSchema,
+  proposeExtraRevisionInputSchema,
   requestOrderRevisionInputSchema,
   resolveNextVersionMeta,
   startOrderWorkInputSchema,
@@ -31,15 +35,24 @@ import {
 } from '@/lib/schema/deliveries.ts'
 import type {
   ApproveOrderDesignInput,
+  CancelOrDeclineExtraRevisionInput,
   OrderReviewItem,
+  ProposeExtraRevisionInput,
   RequestOrderRevisionInput,
   StartOrderWorkInput,
 } from '@/lib/schema/deliveries.ts'
-import type { OfferStatus, OrderStatus } from '@/lib/schema/domain.ts'
+import type {
+  OfferStatus,
+  OrderStatus,
+  RevisionAddonStatus,
+} from '@/lib/schema/domain.ts'
 import {
+  REVISION_ADDON_VALIDITY_WINDOW_MS,
   canTransitionOrderStatus,
+  orderRevisionAddonItemSchema,
   resolveEffectiveOrderStatus,
 } from '@/lib/schema/orders.ts'
+import type { OrderRevisionAddonItem } from '@/lib/schema/orders.ts'
 
 export interface LockedOfferSummary {
   id: string
@@ -68,7 +81,22 @@ export interface LockedOrderForDelivery {
   paymentExpiresAt: Date | null
   completedAt: Date | null
   revisionsUsed: number
+  extraRevisionsGranted?: number
+  paidRevisionAddonsTotal?: number
   paymentReceivedAmount: number
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface StoredRevisionAddonRecord {
+  id: string
+  orderId: string
+  designerId: string
+  price: number
+  notes: string | null
+  status: RevisionAddonStatus
+  expiresAt: Date
+  paidAt: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -146,6 +174,25 @@ export interface DeliveryTx {
     comment: string | null
     createdAt: Date
   }) => Promise<StoredReviewRecord>
+  listRevisionAddons?: (orderId: string) => Promise<StoredRevisionAddonRecord[]>
+  expireStaleRevisionAddonsAndPayments?: (
+    orderId: string,
+    now: Date,
+  ) => Promise<void>
+  insertRevisionAddon?: (payload: {
+    orderId: string
+    designerId: string
+    price: number
+    notes: string | null
+    expiresAt: Date
+    createdAt: Date
+  }) => Promise<StoredRevisionAddonRecord>
+  updateRevisionAddonStatusAndExpirePayment?: (payload: {
+    orderId: string
+    addonId: string
+    status: 'cancelled' | 'declined'
+    updatedAt: Date
+  }) => Promise<boolean>
 }
 
 export interface DeliveryServiceDeps {
@@ -222,37 +269,53 @@ export async function runDrizzleDeliveryTransaction<T>(
           return null
         }
 
-        const [clientRows, designerRows, offerRows, paymentLedgerRows] =
-          await Promise.all([
-            drizzleTx
-              .select({ name: user.name })
-              .from(user)
-              .where(eq(user.id, orderRow.clientId))
-              .limit(1),
-            drizzleTx
-              .select({ name: user.name })
-              .from(user)
-              .where(eq(user.id, orderRow.designerId))
-              .limit(1),
-            orderRow.activeOfferId
-              ? drizzleTx
-                  .select()
-                  .from(offers)
-                  .where(eq(offers.id, orderRow.activeOfferId))
-                  .limit(1)
-              : Promise.resolve([]),
-            drizzleTx
-              .select({
-                totalAmount: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)::int`,
-              })
-              .from(ledgerEntries)
-              .where(
-                and(
-                  eq(ledgerEntries.orderId, orderRow.id),
-                  eq(ledgerEntries.entryType, 'payment_received'),
-                ),
+        const [
+          clientRows,
+          designerRows,
+          offerRows,
+          paymentLedgerRows,
+          paidAddonRows,
+        ] = await Promise.all([
+          drizzleTx
+            .select({ name: user.name })
+            .from(user)
+            .where(eq(user.id, orderRow.clientId))
+            .limit(1),
+          drizzleTx
+            .select({ name: user.name })
+            .from(user)
+            .where(eq(user.id, orderRow.designerId))
+            .limit(1),
+          orderRow.activeOfferId
+            ? drizzleTx
+                .select()
+                .from(offers)
+                .where(eq(offers.id, orderRow.activeOfferId))
+                .limit(1)
+            : Promise.resolve([]),
+          drizzleTx
+            .select({
+              totalAmount: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)::int`,
+            })
+            .from(ledgerEntries)
+            .where(
+              and(
+                eq(ledgerEntries.orderId, orderRow.id),
+                eq(ledgerEntries.entryType, 'payment_received'),
               ),
-          ])
+            ),
+          drizzleTx
+            .select({
+              totalAmount: sql<number>`coalesce(sum(${revisionAddons.price}), 0)::int`,
+            })
+            .from(revisionAddons)
+            .where(
+              and(
+                eq(revisionAddons.orderId, orderRow.id),
+                eq(revisionAddons.status, 'paid'),
+              ),
+            ),
+        ])
 
         const activeOffer = offerRows.at(0) ?? null
 
@@ -283,6 +346,10 @@ export async function runDrizzleDeliveryTransaction<T>(
           paymentExpiresAt: orderRow.paymentExpiresAt,
           completedAt: orderRow.completedAt,
           revisionsUsed: orderRow.revisionsUsed,
+          extraRevisionsGranted: orderRow.extraRevisionsGranted,
+          paidRevisionAddonsTotal: Number(
+            paidAddonRows.at(0)?.totalAmount ?? 0,
+          ),
           paymentReceivedAmount: Number(
             paymentLedgerRows.at(0)?.totalAmount ?? 0,
           ),
@@ -432,12 +499,14 @@ export async function runDrizzleDeliveryTransaction<T>(
             orderId: payload.orderId,
             designerId: payload.designerId,
             entryType: 'escrow_release',
+            referenceId: null,
             amount: payload.amount,
             notes: payload.notes,
             createdAt: payload.completedAt,
           })
           .onConflictDoNothing({
             target: [ledgerEntries.orderId, ledgerEntries.entryType],
+            where: isNull(ledgerEntries.referenceId),
           })
       },
 
@@ -471,6 +540,99 @@ export async function runDrizzleDeliveryTransaction<T>(
           )
         }
         return row
+      },
+
+      listRevisionAddons: async (orderId) => {
+        return drizzleTx
+          .select()
+          .from(revisionAddons)
+          .where(eq(revisionAddons.orderId, orderId))
+          .orderBy(asc(revisionAddons.createdAt))
+      },
+
+      expireStaleRevisionAddonsAndPayments: async (orderId, now) => {
+        const expiredRows = await drizzleTx
+          .update(revisionAddons)
+          .set({ status: 'expired', updatedAt: now })
+          .where(
+            and(
+              eq(revisionAddons.orderId, orderId),
+              eq(revisionAddons.status, 'pending'),
+              lt(revisionAddons.expiresAt, now),
+            ),
+          )
+          .returning({ id: revisionAddons.id })
+
+        const expiredIds = expiredRows.map((row) => row.id)
+        if (expiredIds.length > 0) {
+          await drizzleTx
+            .update(payments)
+            .set({ status: 'expired', updatedAt: now })
+            .where(
+              and(
+                eq(payments.orderId, orderId),
+                eq(payments.status, 'pending'),
+                inArray(payments.revisionAddonId, expiredIds),
+              ),
+            )
+        }
+      },
+
+      insertRevisionAddon: async (payload) => {
+        const rows = await drizzleTx
+          .insert(revisionAddons)
+          .values({
+            orderId: payload.orderId,
+            designerId: payload.designerId,
+            price: payload.price,
+            notes: payload.notes,
+            status: 'pending',
+            expiresAt: payload.expiresAt,
+            createdAt: payload.createdAt,
+            updatedAt: payload.createdAt,
+          })
+          .returning()
+        const row = rows.at(0)
+        if (!row) {
+          throw new OrderError(
+            'SERVICE_UNAVAILABLE',
+            'Gagal menyimpan penawaran revisi tambahan.',
+            500,
+          )
+        }
+        return row
+      },
+
+      updateRevisionAddonStatusAndExpirePayment: async (payload) => {
+        const updated = await drizzleTx
+          .update(revisionAddons)
+          .set({ status: payload.status, updatedAt: payload.updatedAt })
+          .where(
+            and(
+              eq(revisionAddons.id, payload.addonId),
+              eq(revisionAddons.orderId, payload.orderId),
+              eq(revisionAddons.status, 'pending'),
+            ),
+          )
+          .returning({ id: revisionAddons.id })
+
+        if (updated.length === 0) {
+          return false
+        }
+
+        await drizzleTx
+          .update(payments)
+          .set({ status: 'expired', updatedAt: payload.updatedAt })
+          .where(
+            and(
+              eq(payments.orderId, payload.orderId),
+              eq(payments.revisionAddonId, payload.addonId),
+              eq(payments.status, 'pending'),
+              isNotNull(payments.revisionAddonId),
+            ),
+          )
+
+        return true
       },
     }
 
@@ -787,10 +949,14 @@ export async function requestOrderRevisionLogic(
     }
 
     const maxRevisions = locked.activeOffer?.maxRevisions ?? null
-    if (maxRevisions !== null && locked.revisionsUsed >= maxRevisions) {
+    const extraGranted = locked.extraRevisionsGranted ?? 0
+    if (
+      maxRevisions !== null &&
+      locked.revisionsUsed >= maxRevisions + extraGranted
+    ) {
       throw new OrderError(
         'CONFLICT',
-        'Kuota revisi pada penawaran ini sudah habis. Silakan setujui desain atau diskusikan melalui Chat.',
+        'Kuota revisi pada penawaran ini sudah habis. Desainer dapat mengajukan biaya revisi tambahan, atau setujui desain untuk menyelesaikan pesanan.',
         409,
       )
     }
@@ -1124,4 +1290,243 @@ export async function submitOrderReview(
     allowedRoles: ['client', 'designer'],
   })
   return submitOrderReviewLogic(viewer, input)
+}
+
+function serializeRevisionAddonRecord(
+  row: StoredRevisionAddonRecord,
+): OrderRevisionAddonItem {
+  return orderRevisionAddonItemSchema.parse({
+    id: row.id,
+    orderId: row.orderId,
+    designerId: row.designerId,
+    price: row.price,
+    notes: row.notes,
+    status: row.status,
+    expiresAt: row.expiresAt.toISOString(),
+    paidAt: row.paidAt ? row.paidAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    pendingPaymentInvoiceNumber: null,
+    pendingPaymentUrl: null,
+    pendingPaymentExpiresAt: null,
+    pendingPaymentStatus: null,
+  })
+}
+
+/**
+ * Allows the Designer to propose a paid extra revision fee when a `delivered`
+ * order has exhausted its free + paid revision quota.
+ */
+export async function proposeExtraRevisionLogic(
+  caller: SessionUser | null,
+  rawInput: z.input<typeof proposeExtraRevisionInputSchema>,
+  deps?: DeliveryServiceDeps,
+): Promise<OrderRevisionAddonItem> {
+  const actor = assertAuthenticatedCaller(caller)
+  const parsed = proposeExtraRevisionInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new OrderError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'Nominal revisi tambahan belum valid.',
+      400,
+    )
+  }
+
+  assertDbReady(deps)
+  const now = (deps?.now ?? (() => new Date()))()
+  const runTx = deps?.runInTransaction ?? runDrizzleDeliveryTransaction
+
+  return runTx(async (tx) => {
+    const locked = await tx.findLockedOrderById(parsed.data.orderId)
+    if (!locked) {
+      throw new OrderError('NOT_FOUND', 'Pesanan tidak ditemukan.', 404)
+    }
+    if (locked.clientId !== actor.id && locked.designerId !== actor.id) {
+      throw new OrderError(
+        'FORBIDDEN',
+        'Kamu tidak memiliki akses ke pesanan ini.',
+        403,
+      )
+    }
+    if (locked.designerId !== actor.id) {
+      throw new OrderError(
+        'FORBIDDEN',
+        'Hanya desainer pesanan yang dapat mengajukan biaya revisi tambahan.',
+        403,
+      )
+    }
+
+    const effectiveStatus = deriveEffectiveStatus(locked, now)
+    if (effectiveStatus !== 'delivered') {
+      throw new OrderError(
+        'CONFLICT',
+        'Biaya revisi tambahan hanya dapat diajukan saat pesanan berstatus Terkirim.',
+        409,
+      )
+    }
+
+    const maxRevisions = locked.activeOffer?.maxRevisions ?? null
+    const extraGranted = locked.extraRevisionsGranted ?? 0
+    if (
+      maxRevisions === null ||
+      locked.revisionsUsed < maxRevisions + extraGranted
+    ) {
+      throw new OrderError(
+        'CONFLICT',
+        'Kuota revisi pada pesanan ini masih tersedia dan belum habis.',
+        409,
+      )
+    }
+
+    if (tx.expireStaleRevisionAddonsAndPayments) {
+      await tx.expireStaleRevisionAddonsAndPayments(locked.id, now)
+    }
+
+    const existingAddons = tx.listRevisionAddons
+      ? await tx.listRevisionAddons(locked.id)
+      : []
+    const hasPending = existingAddons.some(
+      (addon) =>
+        addon.status === 'pending' && addon.expiresAt.getTime() >= now.getTime(),
+    )
+    if (hasPending) {
+      throw new OrderError(
+        'CONFLICT',
+        'Penawaran revisi tambahan yang aktif masih menunggu keputusan klien.',
+        409,
+      )
+    }
+
+    if (!tx.insertRevisionAddon) {
+      throw new OrderError(
+        'SERVICE_UNAVAILABLE',
+        'Operasi revisi tambahan tidak tersedia pada transaksi ini.',
+        500,
+      )
+    }
+
+    const expiresAt = new Date(
+      now.getTime() + REVISION_ADDON_VALIDITY_WINDOW_MS,
+    )
+    const created = await tx.insertRevisionAddon({
+      orderId: locked.id,
+      designerId: actor.id,
+      price: parsed.data.price,
+      notes: parsed.data.notes,
+      expiresAt,
+      createdAt: now,
+    })
+
+    return serializeRevisionAddonRecord(created)
+  })
+}
+
+/**
+ * Allows the Designer to cancel or the Client to decline a pending paid
+ * extra revision proposal, expiring any linked pending DOKU invoice.
+ */
+export async function cancelOrDeclineExtraRevisionLogic(
+  caller: SessionUser | null,
+  rawInput: CancelOrDeclineExtraRevisionInput,
+  deps?: DeliveryServiceDeps,
+): Promise<{ addonId: string; status: 'cancelled' | 'declined' }> {
+  const actor = assertAuthenticatedCaller(caller)
+  const parsed = cancelOrDeclineExtraRevisionInputSchema.safeParse(rawInput)
+  if (!parsed.success) {
+    throw new OrderError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || 'Parameter revisi tambahan tidak valid.',
+      400,
+    )
+  }
+
+  assertDbReady(deps)
+  const now = (deps?.now ?? (() => new Date()))()
+  const runTx = deps?.runInTransaction ?? runDrizzleDeliveryTransaction
+
+  return runTx(async (tx) => {
+    const locked = await tx.findLockedOrderById(parsed.data.orderId)
+    if (!locked) {
+      throw new OrderError('NOT_FOUND', 'Pesanan tidak ditemukan.', 404)
+    }
+    if (locked.clientId !== actor.id && locked.designerId !== actor.id) {
+      throw new OrderError(
+        'FORBIDDEN',
+        'Kamu tidak memiliki akses ke pesanan ini.',
+        403,
+      )
+    }
+
+    const targetStatus: 'cancelled' | 'declined' =
+      locked.designerId === actor.id ? 'cancelled' : 'declined'
+
+    if (tx.expireStaleRevisionAddonsAndPayments) {
+      await tx.expireStaleRevisionAddonsAndPayments(locked.id, now)
+    }
+
+    const existingAddons = tx.listRevisionAddons
+      ? await tx.listRevisionAddons(locked.id)
+      : []
+    const targetAddon = existingAddons.find(
+      (addon) => addon.id === parsed.data.addonId,
+    )
+    if (!targetAddon) {
+      throw new OrderError(
+        'NOT_FOUND',
+        'Penawaran revisi tambahan tidak ditemukan.',
+        404,
+      )
+    }
+    if (targetAddon.status !== 'pending') {
+      throw new OrderError(
+        'CONFLICT',
+        'Penawaran revisi tambahan ini sudah diproses atau tidak lagi aktif.',
+        409,
+      )
+    }
+
+    if (!tx.updateRevisionAddonStatusAndExpirePayment) {
+      throw new OrderError(
+        'SERVICE_UNAVAILABLE',
+        'Operasi revisi tambahan tidak tersedia pada transaksi ini.',
+        500,
+      )
+    }
+
+    const updated = await tx.updateRevisionAddonStatusAndExpirePayment({
+      orderId: locked.id,
+      addonId: targetAddon.id,
+      status: targetStatus,
+      updatedAt: now,
+    })
+    if (!updated) {
+      throw new OrderError(
+        'CONFLICT',
+        'Penawaran revisi tambahan sudah berubah status sebelum diproses.',
+        409,
+      )
+    }
+
+    return { addonId: targetAddon.id, status: targetStatus }
+  })
+}
+
+export async function proposeExtraRevision(
+  headers: Headers,
+  input: ProposeExtraRevisionInput,
+): Promise<OrderRevisionAddonItem> {
+  const viewer = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return proposeExtraRevisionLogic(viewer, input)
+}
+
+export async function cancelOrDeclineExtraRevision(
+  headers: Headers,
+  input: CancelOrDeclineExtraRevisionInput,
+): Promise<{ addonId: string; status: 'cancelled' | 'declined' }> {
+  const viewer = await requireAuthenticatedUser(headers, {
+    allowedRoles: ['client', 'designer'],
+  })
+  return cancelOrDeclineExtraRevisionLogic(viewer, input)
 }

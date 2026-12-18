@@ -423,6 +423,119 @@ describe('Task 2: Orders Services, Expiry Enforcement & Atomic Mutations', () =>
     expect(withoutR2?.brief.signedSketchUrl).toBeNull()
   })
 
+  test('getOrderDetailLogic populates extraRevisionsGranted, activeRevisionAddon, expired pending addon, and paidRevisionAddonsTotal', async () => {
+    const { getOrderDetailLogic } = await import('@/server/services/orders')
+
+    const detail = await getOrderDetailLogic(clientUser, 'ord-1', {
+      isDbConfigured: () => true,
+      isR2Configured: () => false,
+      now: () => BASE_NOW,
+      loadDetailSnapshot: async () => ({
+        order: {
+          id: 'ord-1',
+          briefId: 'brief-1',
+          clientId: 'cli-1',
+          clientName: 'Sinta Client',
+          clientAvatarUrl: null,
+          designerId: 'des-user-1',
+          designerProfileId: 'des-prof-1',
+          designerName: 'Nadia Kusuma Studio',
+          designerAvatarUrl: null,
+          designerLastSeenAt: BASE_NOW,
+          status: 'delivered',
+          declineReason: null,
+          activeOfferId: 'off-1',
+          workStartedAt: BASE_NOW,
+          deadlineAt: new Date(BASE_NOW.getTime() + 5 * 86_400_000),
+          completedAt: null,
+          revisionsUsed: 3,
+          extraRevisionsGranted: 1,
+          createdAt: BASE_NOW,
+          updatedAt: BASE_NOW,
+        },
+        brief: {
+          id: 'brief-1',
+          roomCategory: 'bedroom',
+          lengthM: 3.5,
+          widthM: 4.2,
+          ceilingHeightM: 3.0,
+          floorAreaM2: 14.7,
+          roomPhotoKeys: [],
+          sketchKey: null,
+          stylePreference: 'Japandi',
+          budgetMin: null,
+          budgetMax: null,
+          constraintsNotes: null,
+          inspirationUrls: [],
+          createdAt: BASE_NOW,
+        },
+        offers: [
+          {
+            id: 'off-1',
+            orderId: 'ord-1',
+            designerId: 'des-user-1',
+            price: 1_000_000,
+            durationDays: 5,
+            deliverables: ['Denah 2D'],
+            maxRevisions: 2,
+            status: 'accepted',
+            expiresAt: BASE_NOW,
+            createdAt: BASE_NOW,
+          },
+        ],
+        messagesPreview: [],
+        unreadCount: 0,
+        revisionAddons: [
+          {
+            id: 'addon-paid-1',
+            orderId: 'ord-1',
+            designerId: 'des-user-1',
+            price: 150_000,
+            notes: 'Revisi 3',
+            status: 'paid',
+            expiresAt: BASE_NOW,
+            paidAt: BASE_NOW,
+            createdAt: BASE_NOW,
+            updatedAt: BASE_NOW,
+            pendingPaymentInvoiceNumber: null,
+            pendingPaymentUrl: null,
+            pendingPaymentExpiresAt: null,
+            pendingPaymentStatus: null,
+          },
+          {
+            id: 'addon-pending-active',
+            orderId: 'ord-1',
+            designerId: 'des-user-1',
+            price: 200_000,
+            notes: 'Revisi 4',
+            status: 'pending',
+            expiresAt: new Date(BASE_NOW.getTime() + 12 * 60 * 60 * 1000),
+            paidAt: null,
+            createdAt: BASE_NOW,
+            updatedAt: BASE_NOW,
+            pendingPaymentInvoiceNumber: 'DSN-REV-123',
+            pendingPaymentUrl: 'https://sandbox.doku.com/checkout/rev-123',
+            pendingPaymentExpiresAt: new Date(
+              BASE_NOW.getTime() + 12 * 60 * 60 * 1000,
+            ),
+            pendingPaymentStatus: 'pending',
+          },
+        ],
+      }),
+    })
+
+    expect(detail?.order.extraRevisionsGranted).toBe(1)
+    expect(detail?.paidRevisionAddonsTotal).toBe(150_000)
+    expect(detail?.revisionAddons).toHaveLength(2)
+    expect(detail?.activeRevisionAddon).toMatchObject({
+      id: 'addon-pending-active',
+      price: 200_000,
+      status: 'pending',
+      pendingPaymentInvoiceNumber: 'DSN-REV-123',
+      pendingPaymentUrl: 'https://sandbox.doku.com/checkout/rev-123',
+    })
+  })
+
   test('sendOfferLogic supersedes prior pending offers, blocks expired or locked orders, and enforces role', async () => {
     const { sendOfferLogic } = await import('@/server/services/orders')
 

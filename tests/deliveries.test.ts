@@ -48,6 +48,8 @@ import type { SessionUser } from '@/lib/schema/auth'
 import { getOrderDetailLogic } from '@/server/services/orders'
 import {
   approveOrderDesignLogic,
+  cancelOrDeclineExtraRevisionLogic,
+  proposeExtraRevisionLogic,
   requestOrderRevisionLogic,
   startOrderWorkLogic,
   submitDeliveryVersionLogic,
@@ -550,6 +552,25 @@ interface FakeDeliveryStore {
     comment: string | null
     createdAt: Date
   }>
+  revisionAddons: Array<{
+    id: string
+    orderId: string
+    designerId: string
+    price: number
+    notes: string | null
+    status: 'pending' | 'paid' | 'declined' | 'expired' | 'cancelled'
+    expiresAt: Date
+    paidAt: Date | null
+    createdAt: Date
+    updatedAt: Date
+  }>
+  addonPayments: Array<{
+    id: string
+    orderId: string
+    revisionAddonId: string
+    status: 'pending' | 'paid' | 'expired' | 'failed'
+    updatedAt: Date
+  }>
   broadcastedEvents: WsServerEvent[]
 }
 
@@ -587,6 +608,8 @@ function createFakeDeliveryEnv(
       paymentExpiresAt: null,
       completedAt: null,
       revisionsUsed: 0,
+      extraRevisionsGranted: 0,
+      paidRevisionAddonsTotal: 0,
       paymentReceivedAmount:
         options?.hasPaymentLedger === false
           ? 0
@@ -611,13 +634,22 @@ function createFakeDeliveryEnv(
           ]
         : [],
     reviews: [],
+    revisionAddons: [],
+    addonPayments: [],
     broadcastedEvents: [],
   }
 
   let seq = 1
   const makeTx = (): DeliveryTx => ({
     findLockedOrderById: async (orderId) =>
-      orderId === store.order.id ? { ...store.order } : null,
+      orderId === store.order.id
+        ? {
+            ...store.order,
+            paidRevisionAddonsTotal: store.revisionAddons
+              .filter((a) => a.orderId === orderId && a.status === 'paid')
+              .reduce((sum, a) => sum + a.price, 0),
+          }
+        : null,
     listOrderDeliveries: async (orderId) =>
       store.deliveries
         .filter((d) => d.orderId === orderId)
@@ -722,6 +754,68 @@ function createFakeDeliveryEnv(
       }
       store.reviews.push(row)
       return row
+    },
+    listRevisionAddons: async (orderId) =>
+      store.revisionAddons
+        .filter((a) => a.orderId === orderId)
+        .map((a) => ({ ...a })),
+    expireStaleRevisionAddonsAndPayments: async (orderId, now) => {
+      const expiredIds: string[] = []
+      for (const addon of store.revisionAddons) {
+        if (
+          addon.orderId === orderId &&
+          addon.status === 'pending' &&
+          addon.expiresAt.getTime() < now.getTime()
+        ) {
+          addon.status = 'expired'
+          addon.updatedAt = now
+          expiredIds.push(addon.id)
+        }
+      }
+      if (expiredIds.length > 0) {
+        for (const pay of store.addonPayments) {
+          if (
+            expiredIds.includes(pay.revisionAddonId) &&
+            pay.status === 'pending'
+          ) {
+            pay.status = 'expired'
+            pay.updatedAt = now
+          }
+        }
+      }
+    },
+    insertRevisionAddon: async (payload) => {
+      const row = {
+        id: `addon-${seq++}`,
+        orderId: payload.orderId,
+        designerId: payload.designerId,
+        price: payload.price,
+        notes: payload.notes,
+        status: 'pending' as const,
+        expiresAt: payload.expiresAt,
+        paidAt: null,
+        createdAt: payload.createdAt,
+        updatedAt: payload.createdAt,
+      }
+      store.revisionAddons.push(row)
+      return { ...row }
+    },
+    updateRevisionAddonStatusAndExpirePayment: async (payload) => {
+      const addon = store.revisionAddons.find(
+        (a) => a.id === payload.addonId && a.orderId === payload.orderId,
+      )
+      if (!addon || addon.status !== 'pending') {
+        return false
+      }
+      addon.status = payload.status
+      addon.updatedAt = payload.updatedAt
+      for (const pay of store.addonPayments) {
+        if (pay.revisionAddonId === addon.id && pay.status === 'pending') {
+          pay.status = 'expired'
+          pay.updatedAt = payload.updatedAt
+        }
+      }
+      return true
     },
   })
 
@@ -966,6 +1060,177 @@ describe('Task 2: Server Domain Service — Start Work, Versioned Delivery & Rev
     ).rejects.toThrow('Simulated DB failure')
     expect(failStore.broadcastedEvents).toHaveLength(0)
     expect(failStore.order.revisionsUsed).toBe(0)
+  })
+
+  it('proposeExtraRevisionLogic enforces designer role, exhausted quota, auto-expires stale pending addons, and rejects active duplicates', async () => {
+    const { store, deps } = createFakeDeliveryEnv({
+      status: 'delivered',
+      revisionsUsed: 1,
+    })
+
+    // Non-designer rejected (403)
+    await expect(
+      proposeExtraRevisionLogic(
+        clientUser,
+        { orderId: 'ord-1', price: 150_000, notes: 'Tambahan' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 })
+
+    // Quota NOT exhausted yet (1/2 used) -> rejected (409)
+    await expect(
+      proposeExtraRevisionLogic(
+        designerUser,
+        { orderId: 'ord-1', price: 150_000, notes: 'Belum habis' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+
+    // Wrong order status -> rejected (409)
+    store.order.revisionsUsed = 2
+    store.order.status = 'in_progress'
+    await expect(
+      proposeExtraRevisionLogic(
+        designerUser,
+        { orderId: 'ord-1', price: 150_000, notes: 'Masih dikerjakan' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+
+    // Stale (>24h) pending addon auto-expires along with its pending payment before creating new proposal
+    store.order.status = 'delivered'
+    const staleDate = new Date('2026-11-29T10:00:00.000Z')
+    store.revisionAddons.push({
+      id: 'addon-stale',
+      orderId: 'ord-1',
+      designerId: 'des-1',
+      price: 100_000,
+      notes: 'Proposal lama',
+      status: 'pending',
+      expiresAt: staleDate,
+      paidAt: null,
+      createdAt: new Date('2026-11-28T10:00:00.000Z'),
+      updatedAt: new Date('2026-11-28T10:00:00.000Z'),
+    })
+    store.addonPayments.push({
+      id: 'pay-stale',
+      orderId: 'ord-1',
+      revisionAddonId: 'addon-stale',
+      status: 'pending',
+      updatedAt: new Date('2026-11-28T10:00:00.000Z'),
+    })
+
+    const created = await proposeExtraRevisionLogic(
+      designerUser,
+      {
+        orderId: 'ord-1',
+        price: 150_000,
+        notes: 'Tambahan render sudut dapur',
+      },
+      deps,
+    )
+    expect(created.price).toBe(150_000)
+    expect(created.status).toBe('pending')
+    expect(created.expiresAt).toBe('2026-12-01T12:00:00.000Z')
+    expect(store.revisionAddons.find((a) => a.id === 'addon-stale')?.status).toBe(
+      'expired',
+    )
+    expect(store.addonPayments.find((p) => p.id === 'pay-stale')?.status).toBe(
+      'expired',
+    )
+
+    // Active non-expired pending addon blocks second proposal (409)
+    await expect(
+      proposeExtraRevisionLogic(
+        designerUser,
+        { orderId: 'ord-1', price: 200_000, notes: 'Duplikat' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+  })
+
+  it('cancelOrDeclineExtraRevisionLogic lets designer cancel or client decline pending addon and blocks paid addons', async () => {
+    const { store, deps } = createFakeDeliveryEnv({
+      status: 'delivered',
+      revisionsUsed: 2,
+    })
+    const created = await proposeExtraRevisionLogic(
+      designerUser,
+      { orderId: 'ord-1', price: 150_000, notes: 'Revisi ke-3' },
+      deps,
+    )
+    store.addonPayments.push({
+      id: 'pay-active',
+      orderId: 'ord-1',
+      revisionAddonId: created.id,
+      status: 'pending',
+      updatedAt: new Date('2026-11-30T12:00:00.000Z'),
+    })
+
+    const declined = await cancelOrDeclineExtraRevisionLogic(
+      clientUser,
+      { orderId: 'ord-1', addonId: created.id },
+      deps,
+    )
+    expect(declined).toEqual({ addonId: created.id, status: 'declined' })
+    expect(store.addonPayments[0]?.status).toBe('expired')
+
+    const second = await proposeExtraRevisionLogic(
+      designerUser,
+      { orderId: 'ord-1', price: 120_000, notes: 'Revisi ke-3 harga baru' },
+      deps,
+    )
+    const cancelled = await cancelOrDeclineExtraRevisionLogic(
+      designerUser,
+      { orderId: 'ord-1', addonId: second.id },
+      deps,
+    )
+    expect(cancelled).toEqual({ addonId: second.id, status: 'cancelled' })
+
+    store.revisionAddons.push({
+      id: 'addon-paid',
+      orderId: 'ord-1',
+      designerId: 'des-1',
+      price: 150_000,
+      notes: 'Sudah dibayar',
+      status: 'paid',
+      expiresAt: new Date('2026-12-01T12:00:00.000Z'),
+      paidAt: new Date('2026-11-30T12:00:00.000Z'),
+      createdAt: new Date('2026-11-30T11:00:00.000Z'),
+      updatedAt: new Date('2026-11-30T12:00:00.000Z'),
+    })
+    await expect(
+      cancelOrDeclineExtraRevisionLogic(
+        clientUser,
+        { orderId: 'ord-1', addonId: 'addon-paid' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
+  })
+
+  it('requestOrderRevisionLogic unlocks +1 revision when extraRevisionsGranted > 0 and rejects once paid slot is used', async () => {
+    const { store, deps } = createFakeDeliveryEnv({
+      status: 'delivered',
+      revisionsUsed: 2,
+      extraRevisionsGranted: 1,
+    })
+
+    const third = await requestOrderRevisionLogic(
+      clientUser,
+      { orderId: 'ord-1', revisionNote: 'Revisi ke-3 setelah bayar addon.' },
+      deps,
+    )
+    expect(third.revisionsUsed).toBe(3)
+    expect(third.orderStatus).toBe('revision_requested')
+
+    store.order.status = 'delivered'
+    await expect(
+      requestOrderRevisionLogic(
+        clientUser,
+        { orderId: 'ord-1', revisionNote: 'Revisi ke-4 tanpa addon baru.' },
+        deps,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', statusCode: 409 })
   })
 })
 
@@ -1265,6 +1530,8 @@ describe('Task 3: Atomic Approval, Escrow Release, Download Unlock, Reviews & Se
     const deliveryFns = await import('@/server/functions/deliveries')
     expect(Object.keys(deliveryFns).sort()).toEqual([
       'approveOrderDesignFn',
+      'cancelOrDeclineExtraRevisionFn',
+      'proposeExtraRevisionFn',
       'requestOrderRevisionFn',
       'startOrderWorkFn',
       'submitDeliveryVersionFn',

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { db } from '@/server/db/index.ts'
 import {
   briefs,
@@ -10,6 +10,7 @@ import {
   orders,
   payments,
   reviews,
+  revisionAddons,
   user,
 } from '@/server/db/schema/index.ts'
 import { getServerEnv } from '@/server/env.ts'
@@ -41,6 +42,7 @@ import {
   orderDetailDataSchema,
   orderIdParamSchema,
   orderOfferItemSchema,
+  orderRevisionAddonItemSchema,
   ordersHubDataSchema,
   resolveEffectiveOrderStatus,
   sendOfferInputSchema,
@@ -51,6 +53,8 @@ import type {
   MessageType,
   OfferStatus,
   OrderStatus,
+  PaymentStatus,
+  RevisionAddonStatus,
   RoomCategory,
 } from '@/lib/schema/domain.ts'
 import type {
@@ -58,6 +62,7 @@ import type {
   DeclineOrderInput,
   OrderDetailData,
   OrderHubItem,
+  OrderRevisionAddonItem,
   OrderOfferItem,
   OrdersHubData,
   SendOfferInput,
@@ -143,6 +148,7 @@ export interface DetailSnapshot {
     paymentExpiresAt?: Date | string | null
     completedAt: Date | string | null
     revisionsUsed: number
+    extraRevisionsGranted?: number
     createdAt: Date | string
     updatedAt: Date | string
   }
@@ -197,6 +203,22 @@ export interface DetailSnapshot {
     comment: string | null
     createdAt: Date | string
   } | null
+  revisionAddons?: readonly {
+    id: string
+    orderId: string
+    designerId: string
+    price: number
+    notes: string | null
+    status: RevisionAddonStatus
+    expiresAt: Date | string
+    paidAt: Date | string | null
+    createdAt: Date | string
+    updatedAt: Date | string
+    pendingPaymentInvoiceNumber?: string | null
+    pendingPaymentUrl?: string | null
+    pendingPaymentExpiresAt?: Date | string | null
+    pendingPaymentStatus?: PaymentStatus | null
+  }[]
 }
 
 export interface OrderDetailDeps {
@@ -556,6 +578,7 @@ async function loadDetailSnapshotFromDb(
       paymentExpiresAt: orders.paymentExpiresAt,
       completedAt: orders.completedAt,
       revisionsUsed: orders.revisionsUsed,
+      extraRevisionsGranted: orders.extraRevisionsGranted,
       orderCreatedAt: orders.createdAt,
       orderUpdatedAt: orders.updatedAt,
       roomCategory: briefs.roomCategory,
@@ -589,6 +612,8 @@ async function loadDetailSnapshotFromDb(
     messageRows,
     deliveryRows,
     reviewRows,
+    revisionAddonRows,
+    addonPaymentRows,
   ] = await Promise.all([
     db
       .select({ id: user.id, name: user.name, image: user.image })
@@ -635,7 +660,40 @@ async function loadDetailSnapshotFromDb(
       .from(reviews)
       .where(eq(reviews.orderId, record.orderId))
       .limit(1),
+    db
+      .select()
+      .from(revisionAddons)
+      .where(eq(revisionAddons.orderId, record.orderId))
+      .orderBy(asc(revisionAddons.createdAt)),
+    db
+      .select({
+        revisionAddonId: payments.revisionAddonId,
+        invoiceNumber: payments.invoiceNumber,
+        dokuPaymentUrl: payments.dokuPaymentUrl,
+        expiresAt: payments.expiresAt,
+        status: payments.status,
+        createdAt: payments.createdAt,
+      })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.orderId, record.orderId),
+          isNotNull(payments.revisionAddonId),
+          eq(payments.status, 'pending'),
+        ),
+      )
+      .orderBy(desc(payments.createdAt)),
   ])
+
+  const pendingPaymentByAddonId = new Map<
+    string,
+    (typeof addonPaymentRows)[number]
+  >()
+  for (const pay of addonPaymentRows) {
+    if (pay.revisionAddonId && !pendingPaymentByAddonId.has(pay.revisionAddonId)) {
+      pendingPaymentByAddonId.set(pay.revisionAddonId, pay)
+    }
+  }
 
   const participantMap = new Map(participantRows.map((u) => [u.id, u]))
   const clientUserRow = participantMap.get(record.clientId)
@@ -684,6 +742,7 @@ async function loadDetailSnapshotFromDb(
       paymentExpiresAt: record.paymentExpiresAt,
       completedAt: record.completedAt,
       revisionsUsed: record.revisionsUsed,
+      extraRevisionsGranted: record.extraRevisionsGranted,
       createdAt: record.orderCreatedAt,
       updatedAt: record.orderUpdatedAt,
     },
@@ -708,6 +767,25 @@ async function loadDetailSnapshotFromDb(
     unreadCount: messageRows.length, // caller narrows unread per viewer in getOrderDetailLogic
     deliveries: deliveryRows,
     review: reviewRows.at(0) ?? null,
+    revisionAddons: revisionAddonRows.map((addon) => {
+      const pendingPay = pendingPaymentByAddonId.get(addon.id)
+      return {
+        id: addon.id,
+        orderId: addon.orderId,
+        designerId: addon.designerId,
+        price: addon.price,
+        notes: addon.notes,
+        status: addon.status,
+        expiresAt: addon.expiresAt,
+        paidAt: addon.paidAt,
+        createdAt: addon.createdAt,
+        updatedAt: addon.updatedAt,
+        pendingPaymentInvoiceNumber: pendingPay?.invoiceNumber ?? null,
+        pendingPaymentUrl: pendingPay?.dokuPaymentUrl ?? null,
+        pendingPaymentExpiresAt: pendingPay?.expiresAt ?? null,
+        pendingPaymentStatus: pendingPay?.status ?? null,
+      }
+    }),
   }
 }
 
@@ -1029,6 +1107,54 @@ export async function getOrderDetailLogic(
       })
     : null
 
+  const hydratedRevisionAddons: OrderRevisionAddonItem[] = (
+    snapshot.revisionAddons ?? []
+  ).map((addon) => {
+    const expiryDate = new Date(addon.expiresAt)
+    const isExpiredPending =
+      addon.status === 'pending' &&
+      !Number.isNaN(expiryDate.getTime()) &&
+      expiryDate.getTime() < now.getTime()
+    const effectiveAddonStatus: RevisionAddonStatus = isExpiredPending
+      ? 'expired'
+      : addon.status
+
+    return orderRevisionAddonItemSchema.parse({
+      id: addon.id,
+      orderId: addon.orderId,
+      designerId: addon.designerId,
+      price: addon.price,
+      notes: addon.notes,
+      status: effectiveAddonStatus,
+      expiresAt: toIsoRequired(addon.expiresAt),
+      paidAt: toIsoNullable(addon.paidAt),
+      createdAt: toIsoRequired(addon.createdAt),
+      updatedAt: toIsoRequired(addon.updatedAt),
+      pendingPaymentInvoiceNumber:
+        effectiveAddonStatus === 'pending'
+          ? (addon.pendingPaymentInvoiceNumber ?? null)
+          : null,
+      pendingPaymentUrl:
+        effectiveAddonStatus === 'pending'
+          ? (addon.pendingPaymentUrl ?? null)
+          : null,
+      pendingPaymentExpiresAt:
+        effectiveAddonStatus === 'pending'
+          ? toIsoNullable(addon.pendingPaymentExpiresAt)
+          : null,
+      pendingPaymentStatus:
+        effectiveAddonStatus === 'pending'
+          ? (addon.pendingPaymentStatus ?? null)
+          : null,
+    })
+  })
+
+  const activeRevisionAddon =
+    hydratedRevisionAddons.find((addon) => addon.status === 'pending') ?? null
+  const paidRevisionAddonsTotal = hydratedRevisionAddons
+    .filter((addon) => addon.status === 'paid')
+    .reduce((sum, addon) => sum + addon.price, 0)
+
   return orderDetailDataSchema.parse({
     role: verified.role,
     effectiveStatus,
@@ -1036,6 +1162,7 @@ export async function getOrderDetailLogic(
     unreadCount,
     order: {
       ...snapshot.order,
+      extraRevisionsGranted: snapshot.order.extraRevisionsGranted ?? 0,
       status: effectiveStatus,
       designerLastSeenAt: toIsoNullable(snapshot.order.designerLastSeenAt),
       workStartedAt: toIsoNullable(snapshot.order.workStartedAt),
@@ -1086,6 +1213,9 @@ export async function getOrderDetailLogic(
     ),
     deliveries: hydratedDeliveries,
     review: hydratedReview,
+    revisionAddons: hydratedRevisionAddons,
+    activeRevisionAddon,
+    paidRevisionAddonsTotal,
   })
 }
 

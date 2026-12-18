@@ -1,6 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import {
   approveOrderDesignInputSchema,
+  cancelOrDeclineExtraRevisionInputSchema,
+  proposeExtraRevisionInputSchema,
   requestOrderRevisionInputSchema,
   startOrderWorkInputSchema,
   submitDeliveryVersionInputSchema,
@@ -81,6 +83,36 @@ export const submitOrderReviewFn = createServerFn({ method: 'POST' })
     )
     try {
       return await submitOrderReview(getRequestHeaders(), data)
+    } catch (err) {
+      return rethrowDeliveryDomainError(err)
+    }
+  })
+
+export const proposeExtraRevisionFn = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => proposeExtraRevisionInputSchema.parse(data))
+  .handler(async ({ data }) => {
+    const { getRequestHeaders } = await import('@tanstack/react-start/server')
+    const { proposeExtraRevision } = await import(
+      '@/server/services/deliveries.ts'
+    )
+    try {
+      return await proposeExtraRevision(getRequestHeaders(), data)
+    } catch (err) {
+      return rethrowDeliveryDomainError(err)
+    }
+  })
+
+export const cancelOrDeclineExtraRevisionFn = createServerFn({ method: 'POST' })
+  .validator((data: unknown) =>
+    cancelOrDeclineExtraRevisionInputSchema.parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { getRequestHeaders } = await import('@tanstack/react-start/server')
+    const { cancelOrDeclineExtraRevision } = await import(
+      '@/server/services/deliveries.ts'
+    )
+    try {
+      return await cancelOrDeclineExtraRevision(getRequestHeaders(), data)
     } catch (err) {
       return rethrowDeliveryDomainError(err)
     }
